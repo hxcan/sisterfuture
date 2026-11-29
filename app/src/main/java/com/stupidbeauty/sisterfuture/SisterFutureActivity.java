@@ -1948,6 +1948,9 @@ imageUrl = url;
           // 🔍 任务 #958696185511 子任务 #958698459506（1/4 测量）：
           // 流式结束，输出本次会话的渲染闪烁统计。
           MarkdownRenderDiagnostics.finishStream();
+          // 🔍 任务 #958696185511 子任务 #958698646241（2/4 方案A）：
+          // 流式结束，立即刷新确保最终内容完整显示。
+          messageAdapter.flushStreamingUpdate();
         });
       }
     }

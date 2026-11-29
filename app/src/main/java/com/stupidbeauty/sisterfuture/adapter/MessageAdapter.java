@@ -31,6 +31,8 @@ import io.noties.markwon.ext.strikethrough.StrikethroughPlugin;
 import io.noties.markwon.ext.tables.TablePlugin;
 import com.stupidbeauty.sisterfuture.utils.FileLogger;
 import com.stupidbeauty.sisterfuture.utils.MarkdownRenderDiagnostics;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Base64;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -49,6 +51,13 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
     private static final long MAX_LOCAL_ATTACHMENT_IMAGE_BYTES = 32L * 1024 * 1024;
     private static final int MAX_LOCAL_ATTACHMENT_BITMAP_DIMENSION = 2048;
     private static final String TAG = "MessageAdapter";
+
+    // 🔍 任务 #958696185511 子任务 #958698646241（2/4 方案A）：
+    // 流式输出防抖刷新，减少 Markdown 重复重建次数。
+    private static final long STREAMING_DEBOUNCE_MS = 300;
+    private final Handler streamingHandler = new Handler(Looper.getMainLooper());
+    private Runnable pendingStreamingUpdate;
+    private int streamingPosition = -1;
 
     private List<MessageItem> messages = new ArrayList<>();
     
@@ -342,9 +351,41 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
         MessageItem item = messages.get(position);
         if (item.getType() == MessageType.AI) {
             item.text = newText;
-            notifyItemChanged(position);
+            // 🔍 任务 #958696185511 子任务 #958698646241（2/4 方案A）：
+            // 流式输出防抖刷新，减少 Markdown 重复重建次数。
+            scheduleStreamingUpdate(position);
         }
     }
+
+    // 🔍 任务 #958696185511 子任务 #958698646241（2/4 方案A）：
+    // 防抖刷新：延迟 STREAMING_DEBOUNCE_MS 后再 notifyItemChanged。
+    // 如果期间又有新的更新，重新计时。
+    private void scheduleStreamingUpdate(int position) {
+        streamingPosition = position;
+        if (pendingStreamingUpdate != null) {
+            streamingHandler.removeCallbacks(pendingStreamingUpdate);
+        }
+        pendingStreamingUpdate = () -> {
+            if (streamingPosition >= 0 && streamingPosition < messages.size()) {
+                notifyItemChanged(streamingPosition);
+            }
+            pendingStreamingUpdate = null;
+        };
+        streamingHandler.postDelayed(pendingStreamingUpdate, STREAMING_DEBOUNCE_MS);
+    }
+
+    // 🔍 任务 #958696185511 子任务 #958698646241（2/4 方案A）：
+    // 流式结束时立即刷新，确保最终内容完整显示。
+    public void flushStreamingUpdate() {
+        if (pendingStreamingUpdate != null) {
+            streamingHandler.removeCallbacks(pendingStreamingUpdate);
+            pendingStreamingUpdate.run();
+            pendingStreamingUpdate = null;
+            streamingPosition = -1;
+            FileLogger.d(TAG, "🔍 [STREAMING_FLUSH] 流式防抖已刷新");
+        }
+    }
+
 
     public void updateAiMessageById(String messageId, String newText) {
         int position = getMessagePositionById(messageId);
@@ -801,6 +842,9 @@ public class MessageAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
                 // 观测流式期间的 Markdown 渲染次数、表格形态切换与高度变化。
                 // 纯观测，不改变任何渲染行为；不在流式会话中时该调用为空操作。
                 MarkdownRenderDiagnostics.recordBind(message.getText(), elapsed, textView.getHeight());
+                // 🔍 加日志确认表格切换时机
+                boolean hasTable = message.getText() != null && message.getText().contains("|---|");
+                FileLogger.d(TAG, "🔍 [BIND_DIAG] position=" + getBindingAdapterPosition() + " hasTable=" + hasTable + " textLen=" + (message.getText() != null ? message.getText().length() : 0));
             }
             ModelUsage usage = message.getModelUsage();
             if (usage != null && usage.hasAnyUsage()) {
