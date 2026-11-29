@@ -6,6 +6,7 @@ import com.stupidbeauty.sisterfuture.manager.ModelAccessPointManager;
 import com.stupidbeauty.sisterfuture.tool.AddModelAccessPointTool;
 import com.stupidbeauty.sisterfuture.tool.Tool;
 import com.stupidbeauty.sisterfuture.tool.ToolManager;
+import com.stupidbeauty.sisterfuture.utils.FileLogger;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -19,6 +20,7 @@ import java.util.List;
  * 向导管理器 - 专门管理引导流程的核心协调者
  **/
 public class GuideManager { 
+    private static final String TAG = "GuideManager"; // 🔥 #959347124010 调试日志 TAG
     private final ModelAccessPointManager modelAccessPointManager; 
     private final ToolManager toolManager; 
     private final Context context;
@@ -69,8 +71,10 @@ public class GuideManager {
      **/
     public boolean isValidApiKey(String input) 
     {
+      FileLogger.d(TAG, "🔍 [isValidApiKey] 输入长度=" + (input != null ? String.valueOf(input.length()) : "null")); // 🔥 #959347124010
       if (input == null || input.isEmpty()) 
       {
+        FileLogger.d(TAG, "❌ [isValidApiKey] 输入为空"); // 🔥 #959347124010
         return false;
       }
       
@@ -79,22 +83,26 @@ public class GuideManager {
       // 长度校验：20-64 字符
       if (length < 20 || length > 164) 
       {
+        FileLogger.d(TAG, "❌ [isValidApiKey] 长度超出范围: " + length + " (要求 20-164)"); // 🔥 #959347124010
         return false;
       }
       
       // 百炼标准密钥：sk- 开头
       if (input.startsWith("sk-")) 
       {
+        FileLogger.d(TAG, "✅ [isValidApiKey] 百炼标准密钥 (sk-)"); // 🔥 #959347124010
         return true;
       }
       
       // Code Plan 密钥：cp_/plan_/sf_ 等前缀
       if (input.startsWith("cp_") || input.startsWith("plan_") || input.startsWith("sf_")) 
       {
+        FileLogger.d(TAG, "✅ [isValidApiKey] Code Plan 密钥"); // 🔥 #959347124010
         return true;
       }
       
       // 🔥 MiniMax 密钥：任意格式，只要长度符合即可
+      FileLogger.d(TAG, "✅ [isValidApiKey] MiniMax 密钥 (兜底)"); // 🔥 #959347124010
       return true;
     }
 
@@ -114,24 +122,34 @@ public class GuideManager {
      **/
     public static boolean isJsonConfig(String input)
     {
+      FileLogger.d(TAG, "🔍 [isJsonConfig] 输入长度=" + (input != null ? String.valueOf(input.length()) : "null")); // 🔥 #959347124010
       if (input == null)
       {
+        FileLogger.d(TAG, "❌ [isJsonConfig] 输入为 null"); // 🔥 #959347124010
         return false;
       }
       
       String trimmed = input.trim();
+      FileLogger.d(TAG, "🔍 [isJsonConfig] trim后长度=" + trimmed.length() + " 首字符=" + (trimmed.isEmpty() ? "(空)" : String.valueOf(trimmed.charAt(0)))); // 🔥 #959347124010
       if (!trimmed.startsWith("{"))
       {
+        FileLogger.d(TAG, "❌ [isJsonConfig] 不以 { 开头，前20字符=" + trimmed.substring(0, Math.min(20, trimmed.length()))); // 🔥 #959347124010
         return false;
       }
       
       try
       {
         JSONObject obj = new JSONObject(trimmed);
-        return obj.has("apiKey") || obj.has("accessPoints");
+        boolean hasApiKey = obj.has("apiKey");
+        boolean hasAccessPoints = obj.has("accessPoints");
+        FileLogger.d(TAG, "🔍 [isJsonConfig] JSON解析成功 hasApiKey=" + hasApiKey + " hasAccessPoints=" + hasAccessPoints); // 🔥 #959347124010
+        boolean result = hasApiKey || hasAccessPoints;
+        FileLogger.d(TAG, (result ? "✅" : "❌") + " [isJsonConfig] 判定结果=" + result); // 🔥 #959347124010
+        return result;
       }
       catch (JSONException e)
       {
+        FileLogger.e(TAG, "❌ [isJsonConfig] JSON解析失败: " + e.getMessage() + " | 内容末尾50字符=" + trimmed.substring(Math.max(0, trimmed.length() - 50))); // 🔥 #959347124010
         return false;
       }
     }
@@ -281,15 +299,20 @@ public class GuideManager {
      * @param callback 回调接口，用于返回 AI 回复或执行工具调用
      **/
     public void processWithGuideLogic(String userInput, ChatCallback callback) {
+        FileLogger.d(TAG, "🔍 [processWithGuideLogic] 输入长度=" + (userInput != null ? String.valueOf(userInput.length()) : "null")); // 🔥 #959347124010
         if (isEmptyAccessPointList()) {
             // 🔥 #940963136747 先判断是否为 JSON 配置（必须放在 isValidApiKey 之前，
             // 因为 isValidApiKey 的兜底分支会放行 JSON 文本）
-            if (isJsonConfig(userInput)) {
+            boolean isJson = isJsonConfig(userInput); // 🔥 #959347124010
+            FileLogger.d(TAG, "🔍 [processWithGuideLogic] isJsonConfig=" + isJson); // 🔥 #959347124010
+            if (isJson) {
                 handleJsonConfigInput(userInput, callback, "");
             } else if (isValidApiKey(userInput)) {
+                FileLogger.d(TAG, "✅ [processWithGuideLogic] 走纯文本APIKey路径"); // 🔥 #959347124010
                 // ✅ 新逻辑：自动创建三个接入点（普通模式，无后缀）
                 createAccessPoints(userInput, callback, "");
             } else {
+                FileLogger.d(TAG, "❌ [processWithGuideLogic] 输入无效，显示帮助"); // 🔥 #959347124010
                 // ❌ 无效密钥，提示获取方式并显示实际长度
                 int actualLength = userInput.length();
                 callback.onResponse(
@@ -402,13 +425,18 @@ public class GuideManager {
      * @param callback 回调接口
      **/
     public void handleDeadlockRescueApiKey(String apiKey, ChatCallback callback) {
+        FileLogger.d(TAG, "🔍 [handleDeadlockRescueApiKey] 输入长度=" + (apiKey != null ? String.valueOf(apiKey.length()) : "null")); // 🔥 #959347124010
         // 🔥 #940963136747 先判断是否为 JSON 配置（必须放在 isValidApiKey 之前）
-        if (isJsonConfig(apiKey)) {
+        boolean isJson = isJsonConfig(apiKey); // 🔥 #959347124010
+        FileLogger.d(TAG, "🔍 [handleDeadlockRescueApiKey] isJsonConfig=" + isJson); // 🔥 #959347124010
+        if (isJson) {
             handleJsonConfigInput(apiKey, callback, "-备用");
         } else if (isValidApiKey(apiKey)) {
+            FileLogger.d(TAG, "✅ [handleDeadlockRescueApiKey] 走纯文本APIKey路径"); // 🔥 #959347124010
             // 创建新的备用接入点（带"-备用"后缀）
             createAccessPoints(apiKey, callback, "-备用");
         } else {
+            FileLogger.d(TAG, "❌ [handleDeadlockRescueApiKey] 输入无效，长度=" + (apiKey != null ? apiKey.length() : -1)); // 🔥 #959347124010
             callback.onResponse(
                 "❌ **无效的 API Key 格式**\n\n" +
                 "📝 您输入的密钥长度：" + apiKey.length() + " 字符 (有效范围：20-64)\n\n" +
