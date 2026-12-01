@@ -142,8 +142,14 @@ public class GuideManager {
       }
       
       String trimmed = input.trim();
-      logD("🔍 [isJsonConfig] trim后长度=" + trimmed.length() + " 首字符=" + (trimmed.isEmpty() ? "(空)" : String.valueOf(trimmed.charAt(0)))); // 🔥 #959347124010
-      if (!trimmed.startsWith("{"))
+      // 🔥 #959347124010 容错：替换 non-breaking space (\u00A0) 为标准空格
+      // 蓝牙分享 HTML 复制时可能引入 \u00A0，导致 JSON 解析失败
+      String sanitized = trimmed.replace('\u00A0', ' ');
+      if (!sanitized.equals(trimmed)) {
+        logD("🔍 [isJsonConfig] 检测到 non-breaking space (\\u00A0)，已替换为标准空格"); // 🔥 #959347124010
+      }
+      logD("🔍 [isJsonConfig] trim后长度=" + sanitized.length() + " 首字符=" + (sanitized.isEmpty() ? "(空)" : String.valueOf(sanitized.charAt(0)))); // 🔥 #959347124010
+      if (!sanitized.startsWith("{"))
       {
         logD("❌ [isJsonConfig] 不以 { 开头，前20字符=" + trimmed.substring(0, Math.min(20, trimmed.length()))); // 🔥 #959347124010
         return false;
@@ -151,7 +157,7 @@ public class GuideManager {
       
       try
       {
-        JSONObject obj = new JSONObject(trimmed);
+        JSONObject obj = new JSONObject(sanitized);
         boolean hasApiKey = obj.has("apiKey");
         boolean hasAccessPoints = obj.has("accessPoints");
         logD("🔍 [isJsonConfig] JSON解析成功 hasApiKey=" + hasApiKey + " hasAccessPoints=" + hasAccessPoints); // 🔥 #959347124010
@@ -161,7 +167,7 @@ public class GuideManager {
       }
       catch (JSONException e)
       {
-        logE("❌ [isJsonConfig] JSON解析失败: " + e.getMessage() + " | 内容末尾50字符=" + trimmed.substring(Math.max(0, trimmed.length() - 50))); // 🔥 #959347124010
+        logE("❌ [isJsonConfig] JSON解析失败: " + e.getMessage() + " | 内容末尾50字符=" + sanitized.substring(Math.max(0, sanitized.length() - 50))); // 🔥 #959347124010
         return false;
       }
     }
