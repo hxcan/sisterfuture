@@ -198,14 +198,21 @@ public class GuideManager {
       }
       
       String trimmed = input.trim();
+      // 🔥 #959347124010 容错：替换 non-breaking space (\u00A0) 为标准空格
+      String sanitized = trimmed.replace('\u00A0', ' ');
+      if (!sanitized.equals(trimmed)) {
+        logD("🔍 [parseAccessPointConfig] 检测到 non-breaking space (\\u00A0)，已替换为标准空格");
+      }
       
       JSONObject root;
       try
       {
-        root = new JSONObject(trimmed);
+        root = new JSONObject(sanitized);
+        logD("✅ [parseAccessPointConfig] JSON解析成功");
       }
       catch (JSONException e)
       {
+        logE("❌ [parseAccessPointConfig] JSON解析失败: " + e.getMessage());
         throw new JSONException("JSON 格式错误，无法解析：" + e.getMessage());
       }
       
