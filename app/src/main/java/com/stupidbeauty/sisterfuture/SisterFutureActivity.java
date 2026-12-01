@@ -10,6 +10,7 @@ import com.stupidbeauty.sisterfuture.manager.MemoryManager;
 import com.stupidbeauty.sisterfuture.ContextManager;
 import com.stupidbeauty.sisterfuture.manager.SystemPromptManager;
 import com.stupidbeauty.sisterfuture.utils.ContextLengthUtils;
+import com.stupidbeauty.sisterfuture.utils.ToolResultLimiter;
 import android.os.Handler;
 import android.os.Looper;
 import java.io.FileDescriptor;
@@ -2001,6 +2002,11 @@ imageUrl = url;
 
           String name = wrapper.getString("name");
           JSONObject result = wrapper.getJSONObject("result");
+          
+          // #960877934622 通用截断器：防止超大工具返回体撑爆上下文
+          // 在 parseAttachments 之前截断，确保 attachments 不丢失
+          result = ToolResultLimiter.limit(result, name);
+          
           continueAfterResults &= wrapper.optBoolean("continueAfterResult", true);
 
           if (isToolErrorResult(result))
