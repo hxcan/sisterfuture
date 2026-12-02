@@ -13,6 +13,7 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 
 
+
 /**
  * 文件日志工具类 - #4834
  *
@@ -47,6 +48,9 @@ public class FileLogger {
 
     // 日志保留天数：7 天
     private static final int MAX_DAYS = 7;
+
+    // #960878237328 单行日志最大长度：64KB，防止"日志记录日志"造成自噬式膨胀
+    private static final int MAX_LINE_LENGTH = 65536;
 
     // 日志级别
     public static final int LEVEL_DEBUG = 0;
@@ -201,7 +205,15 @@ public class FileLogger {
             // 格式化日志行
             String timestamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(new Date());
             // String filteredMessage = filterSensitiveInfo(message);
+            
+            // #960878237328 单行长度限制：防止"日志记录日志"造成自噬式膨胀
             String filteredMessage = message;
+            if (filteredMessage != null && filteredMessage.length() > MAX_LINE_LENGTH) {
+                int originalLength = filteredMessage.length();
+                filteredMessage = filteredMessage.substring(0, MAX_LINE_LENGTH) 
+                    + "\n... (line truncated, original length=" + originalLength + ")";
+            }
+            
             String logLine = String.format("%s %s/%s: %s\n", timestamp, level, tag, filteredMessage);
 
             // 追加写入
