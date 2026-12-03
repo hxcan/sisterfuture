@@ -3,7 +3,8 @@ package com.stupidbeauty.sisterfuture;
 import java.util.*;
 import org.json.*;
 
-/** Sequential rolling summary. Greedy mode keeps every successfully summarised segment instead of discarding all work when one segment fails. */
+
+/** Sequential rolling summary. Greedy mode keeps every successfully summarised segment instead of discarding all work when one segment fails. *\/
 public final class ChunkedSummary {
     /**
      * 单片最大字符数。
@@ -16,8 +17,17 @@ public final class ChunkedSummary {
      * 旧值 188000 只用到真实上限的 6.8%，导致 9.4MB 的历史被切成 66 片，
      * 60 秒预算只跑得完 2 片。现取 900000（约上限的 1/3），留足余量给
      * system prompt、累计摘要与实际内容密度的波动。
-     */
+     *\/
     public static final int CHUNK_CHARACTERS = 900000;
+    
+    /**
+     * 🆕 P1 #960878120842：tool 消息摘要阈值。
+     * 当单条 tool 消息超过此阈值时，在分片阶段就提取摘要替代原文，
+     * 避免巨型 toolResult 吃掉时间预算（实测 4MB toolResult 单段摘要耗时 48 秒）。
+     * 与 P0 #960877934622 的 ToolResultLimiter.DEFAULT_MAX_CHARS 保持一致（256KB）。
+     *\/
+    public static final int TOOL_MESSAGE_THRESHOLD = 262144; // 256KB
+    
     private ChunkedSummary() { }
     public interface Summarizer { String summarize(String previous, String fragment, int index, int total) throws Exception; }
 
@@ -27,20 +37,20 @@ public final class ChunkedSummary {
      * 2026-11-26：实测 MiniMax 返回
      *   invalid params, context window exceeds limit (2013)
      * 与「语法错误」「余额不足」等其它 400 必须区分开，只有这一类才需要减半重试。
-     */
+     *\/
     public static final class ContextTooLargeException extends Exception {
         public ContextTooLargeException(String message) { super(message); }
     }
 
-    /** One planned fragment together with the number of archive messages it fully covers. */
+    /** One planned fragment together with the number of archive messages it fully covers. *\/
     public static final class Chunk {
         public final String text;
-        /** Exclusive message index; -1 when the fragment does not end on a message boundary. */
+        /** Exclusive message index; -1 when the fragment does not end on a message boundary. *\/
         public final int endMessageIndex;
         Chunk(String text, int endMessageIndex) { this.text = text; this.endMessageIndex = endMessageIndex; }
     }
 
-    /** Outcome of a greedy run: the summary built from the segments that did succeed. */
+    /** Outcome of a greedy run: the summary built from the segments that did succeed. *\/
     public static final class Result {
         public final String summary;
         public final List<Integer> succeededSegments;
@@ -49,11 +59,11 @@ public final class ChunkedSummary {
          * Segments that were never attempted because the time budget ran out.
          * 2026-11-24 主人要求：到点就提交已有成果，不等所有片段跑完。
          * 这些片段保持原样（不丢数据），下次压缩可继续累积。
-         */
+         *\/
         public final List<Integer> skippedSegments;
-        /** True when the run stopped because the time budget was exhausted (not because of a failure). */
+        /** True when the run stopped because the time budget was exhausted (not because of a failure). *\/
         public final boolean budgetExhausted;
-        /** For every segment (1-based) the exclusive archive message index it fully covers, -1 if unknown. */
+        /** For every segment (1-based) the exclusive archive message index it fully covers, -1 if unknown. *\/
         public final int[] endMessageIndexBySegment;
         Result(String summary, List<Integer> succeededSegments, List<Integer> failedSegments, int[] endMessageIndexBySegment) {
             this(summary, succeededSegments, failedSegments, Collections.<Integer>emptyList(), false, endMessageIndexBySegment);
@@ -83,7 +93,7 @@ public final class ChunkedSummary {
      * Greedy variant: a failing segment no longer aborts the run. The summary collected so far is kept,
      * the failed segment is recorded and the next segment continues from the last successful summary.
      * The caller decides what to persist.
-     */
+     *\/
     public static Result runGreedy(List<String> chunks, Summarizer summarizer,
                                    java.util.function.Consumer<String> diagnostic,
                                    int[] endMessageIndexBySegment) throws Exception {
@@ -101,7 +111,7 @@ public final class ChunkedSummary {
      * and the summary collected so far is returned, so the caller can persist the partial progress.
      *
      * @param timeBudgetMs total budget in milliseconds; values &lt;= 0 mean "no limit"
-     */
+     *\/
     public static Result runGreedy(List<String> chunks, Summarizer summarizer,
                                    java.util.function.Consumer<String> diagnostic,
                                    int[] endMessageIndexBySegment,
@@ -163,7 +173,7 @@ public final class ChunkedSummary {
         return new Result(summary, succeeded, failed, skipped, budgetExhausted, endMessageIndexBySegment);
     }
 
-    /** Keep user turns/tool batches together when they fit; oversized groups are losslessly split. */
+    /** Keep user turns/tool batches together when they fit; oversized groups are losslessly split. *\/
     public static List<String> plan(List<JSONObject> messages, int limit) {
         List<String> chunks = new ArrayList<>();
         for (Chunk chunk : planWithBoundaries(messages, limit)) chunks.add(chunk.text);
@@ -171,10 +181,55 @@ public final class ChunkedSummary {
     }
 
     /**
+     * 🆕 P1 #960878120842：提取 tool 消息的结构化摘要。
+     * 当单条 tool 消息超过阈值时，用摘要替代原文，避免巨型 toolResult 吃掉时间预算。
+     * 摘要包含：工具名、状态、关键返回值字段、字节长度。
+     * 
+     * @param toolMessage role=tool 的消息
+     * @return 摘要字符串
+     *\/
+    private static String extractToolSummary(JSONObject toolMessage) {
+        StringBuilder summary = new StringBuilder();
+        summary.append("[Tool Result Summary] ");
+        
+        // 提取 tool_call_id
+        String toolCallId = toolMessage.optString("tool_call_id", "");
+        if (!toolCallId.isEmpty()) {
+            summary.append("CallID: ").append(toolCallId).append(", ");
+        }
+        
+        // 提取内容长度
+        String content = toolMessage.optString("content", "");
+        summary.append("Size: ").append(content.length()).append(" chars");
+        
+        // 尝试提取状态（从 JSON 内容中）
+        try {
+            JSONObject contentJson = new JSONObject(content);
+            String status = contentJson.optString("status", "");
+            if (!status.isEmpty()) {
+                summary.append(", Status: ").append(status);
+            }
+            // 提取关键返回值字段
+            for (String key : new String[]{"message", "error", "warning", "file_saved", "phone_path", "success"}) {
+                if (contentJson.has(key)) {
+                    String value = contentJson.optString(key, "");
+                    if (!value.isEmpty() && value.length() < 200) {
+                        summary.append(", ").append(key).append(": ").append(value);
+                    }
+                }
+            }
+        } catch (JSONException e) {
+            // 内容不是 JSON，忽略
+        }
+        
+        return summary.toString();
+    }
+
+    /**
      * Same planning as {@link #plan} but each fragment also reports the exclusive archive message index it
      * fully covers, so a greedy run can persist only the part that was summarised successfully.
      * -1 means the fragment ends inside a message and therefore cannot be used as a compression boundary.
-     */
+     *\/
     public static List<Chunk> planWithBoundaries(List<JSONObject> messages, int limit) {
         if (limit < 2) throw new IllegalArgumentException("Chunk limit too small");
         List<String> groups = new ArrayList<>();
@@ -184,18 +239,39 @@ public final class ChunkedSummary {
         Set<String> pending = new HashSet<>();
         for (int index = 0; index < messages.size(); index++) {
             JSONObject message = messages.get(index);
-            if ("user".equals(message.optString("role")) && pending.isEmpty() && group.length() > 0) {
+            
+            // 🆕 P1 #960878120842：对超大 tool 消息提取摘要，避免巨型段吃掉时间预算
+            JSONObject messageForChunking = message;
+            if ("tool".equals(message.optString("role"))) {
+                String content = message.optString("content", "");
+                if (content.length() > TOOL_MESSAGE_THRESHOLD) {
+                    String toolSummary = extractToolSummary(message);
+                    messageForChunking = new JSONObject();
+                    try {
+                        messageForChunking.put("role", "tool");
+                        messageForChunking.put("tool_call_id", message.optString("tool_call_id", ""));
+                        messageForChunking.put("content", toolSummary);
+                        messageForChunking.put("_original_size", content.length());
+                        messageForChunking.put("_summarized", true);
+                    } catch (JSONException e) {
+                        // 如果构造失败，用原消息
+                        messageForChunking = message;
+                    }
+                }
+            }
+            
+            if ("user".equals(messageForChunking.optString("role")) && pending.isEmpty() && group.length() > 0) {
                 groups.add(group.toString()); groupEnds.add(groupEndMessage);
                 group.setLength(0); groupEndMessage = -1;
             }
-            group.append(message.toString()).append('\n');
+            group.append(messageForChunking.toString()).append('\n');
             groupEndMessage = index + 1;
-            JSONArray calls = message.optJSONArray("tool_calls");
+            JSONArray calls = messageForChunking.optJSONArray("tool_calls");
             if (calls != null) for (int i = 0; i < calls.length(); i++) {
                 JSONObject call = calls.optJSONObject(i);
                 if (call != null) pending.add(call.optString("id"));
             }
-            if ("tool".equals(message.optString("role"))) pending.remove(message.optString("tool_call_id"));
+            if ("tool".equals(messageForChunking.optString("role"))) pending.remove(messageForChunking.optString("tool_call_id"));
         }
         if (group.length() > 0) { groups.add(group.toString()); groupEnds.add(groupEndMessage); }
         List<Chunk> chunks = new ArrayList<>();
