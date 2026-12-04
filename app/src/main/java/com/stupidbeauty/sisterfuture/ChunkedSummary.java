@@ -18,6 +18,15 @@ public final class ChunkedSummary {
      * system prompt、累计摘要与实际内容密度的波动。
      */
     public static final int CHUNK_CHARACTERS = 900000;
+    
+    /**
+     * P1 #960878120842：tool 消息摘要阈值。
+     * 当单条 tool 消息超过此阈值时，在分片阶段就提取摘要替代原文，
+     * 避免巨型 toolResult 吃掉时间预算（实测 4MB toolResult 单段摘要耗时 48 秒）。
+     * 与 P0 #960877934622 的 ToolResultLimiter.DEFAULT_MAX_CHARS 保持一致（256KB）。
+     */
+    public static final int TOOL_MESSAGE_THRESHOLD = 262144; // 256KB
+    
     private ChunkedSummary() { }
     public interface Summarizer { String summarize(String previous, String fragment, int index, int total) throws Exception; }
 
@@ -113,7 +122,7 @@ public final class ChunkedSummary {
         boolean budgetExhausted = false;
         final long startedAt = System.nanoTime();
         for (int i = 0; i < chunks.size(); i++) {
-            // 🆕 #955184165419 时间预算检查：放在片段之间，不打断正在进行的单片
+            // #955184165419 时间预算检查：放在片段之间，不打断正在进行的单片
             if (timeBudgetMs > 0) {
                 long elapsedMs = (System.nanoTime() - startedAt) / 1000000L;
                 if (elapsedMs >= timeBudgetMs) {
@@ -171,6 +180,51 @@ public final class ChunkedSummary {
     }
 
     /**
+     * P1 #960878120842：提取 tool 消息的结构化摘要。
+     * 当单条 tool 消息超过阈值时，用摘要替代原文，避免巨型 toolResult 吃掉时间预算。
+     * 摘要包含：工具名、状态、关键返回值字段、字节长度。
+     * 
+     * @param toolMessage role=tool 的消息
+     * @return 摘要字符串
+     */
+    private static String extractToolSummary(JSONObject toolMessage) {
+        StringBuilder summary = new StringBuilder();
+        summary.append("[Tool Result Summary] ");
+        
+        // 提取 tool_call_id
+        String toolCallId = toolMessage.optString("tool_call_id", "");
+        if (!toolCallId.isEmpty()) {
+            summary.append("CallID: ").append(toolCallId).append(", ");
+        }
+        
+        // 提取内容长度
+        String content = toolMessage.optString("content", "");
+        summary.append("Size: ").append(content.length()).append(" chars");
+        
+        // 尝试提取状态（从 JSON 内容中）
+        try {
+            JSONObject contentJson = new JSONObject(content);
+            String status = contentJson.optString("status", "");
+            if (!status.isEmpty()) {
+                summary.append(", Status: ").append(status);
+            }
+            // 提取关键返回值字段
+            for (String key : new String[]{"message", "error", "warning", "file_saved", "phone_path", "success"}) {
+                if (contentJson.has(key)) {
+                    String value = contentJson.optString(key, "");
+                    if (!value.isEmpty() && value.length() < 200) {
+                        summary.append(", ").append(key).append(": ").append(value);
+                    }
+                }
+            }
+        } catch (JSONException e) {
+            // 内容不是 JSON，忽略
+        }
+        
+        return summary.toString();
+    }
+
+    /**
      * Same planning as {@link #plan} but each fragment also reports the exclusive archive message index it
      * fully covers, so a greedy run can persist only the part that was summarised successfully.
      * -1 means the fragment ends inside a message and therefore cannot be used as a compression boundary.
@@ -184,18 +238,39 @@ public final class ChunkedSummary {
         Set<String> pending = new HashSet<>();
         for (int index = 0; index < messages.size(); index++) {
             JSONObject message = messages.get(index);
-            if ("user".equals(message.optString("role")) && pending.isEmpty() && group.length() > 0) {
+            
+            // P1 #960878120842：对超大 tool 消息提取摘要，避免巨型段吃掉时间预算
+            JSONObject messageForChunking = message;
+            if ("tool".equals(message.optString("role"))) {
+                String content = message.optString("content", "");
+                if (content.length() > TOOL_MESSAGE_THRESHOLD) {
+                    String toolSummary = extractToolSummary(message);
+                    messageForChunking = new JSONObject();
+                    try {
+                        messageForChunking.put("role", "tool");
+                        messageForChunking.put("tool_call_id", message.optString("tool_call_id", ""));
+                        messageForChunking.put("content", toolSummary);
+                        messageForChunking.put("_original_size", content.length());
+                        messageForChunking.put("_summarized", true);
+                    } catch (JSONException e) {
+                        // 如果构造失败，用原消息
+                        messageForChunking = message;
+                    }
+                }
+            }
+            
+            if ("user".equals(messageForChunking.optString("role")) && pending.isEmpty() && group.length() > 0) {
                 groups.add(group.toString()); groupEnds.add(groupEndMessage);
                 group.setLength(0); groupEndMessage = -1;
             }
-            group.append(message.toString()).append('\n');
+            group.append(messageForChunking.toString()).append('\n');
             groupEndMessage = index + 1;
-            JSONArray calls = message.optJSONArray("tool_calls");
+            JSONArray calls = messageForChunking.optJSONArray("tool_calls");
             if (calls != null) for (int i = 0; i < calls.length(); i++) {
                 JSONObject call = calls.optJSONObject(i);
                 if (call != null) pending.add(call.optString("id"));
             }
-            if ("tool".equals(message.optString("role"))) pending.remove(message.optString("tool_call_id"));
+            if ("tool".equals(messageForChunking.optString("role"))) pending.remove(messageForChunking.optString("tool_call_id"));
         }
         if (group.length() > 0) { groups.add(group.toString()); groupEnds.add(groupEndMessage); }
         List<Chunk> chunks = new ArrayList<>();
