@@ -260,8 +260,9 @@ public class UpdateRedmineIssueTool implements Tool
                         String parentStr = arguments.optString("parentIssueId", null);
                         if (parentStr == null || parentStr.isEmpty() || "0".equals(parentStr))
                         {
-                            // 空字符串或 "0"：不发送该字段，让 Redmine API 清除父子关系
-                            Log.d(TAG, "parentIssueId is empty/0, omitting field to clear parent");
+                            // 清除父子关系：显式发送 null（Redmine 要求该字段为 null 而非省略）
+                            issueJson.put("parent_issue_id", JSONObject.NULL);
+                            Log.d(TAG, "parentIssueId is empty/0, clearing parent relationship");
                         }
                         else
                         {
