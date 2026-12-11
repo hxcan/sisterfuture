@@ -250,14 +250,27 @@ public class UpdateRedmineIssueTool implements Tool
                 }
                 if (arguments.has("parentIssueId"))
                 {
-                    if (!arguments.isNull("parentIssueId"))
+                    if (arguments.isNull("parentIssueId"))
                     {
-                        issueJson.put("parent_issue_id", RedmineIdUtil.parseLong(arguments, "parentIssueId", false));
+                        // 显式设置为 null 来移除父任务关系（测试期望字段存在但值为 null）
+                        issueJson.put("parent_issue_id", JSONObject.NULL);
                     }
                     else
                     {
-                        // 显式设置为 null 来移除父任务关系
-                        issueJson.put("parent_issue_id", JSONObject.NULL);
+                        String parentStr = arguments.optString("parentIssueId", null);
+                        if (parentStr == null || parentStr.isEmpty() || "0".equals(parentStr))
+                        {
+                            // 空字符串或 "0"：不发送该字段，让 Redmine API 清除父子关系
+                            Log.d(TAG, "parentIssueId is empty/0, omitting field to clear parent");
+                        }
+                        else
+                        {
+                            long parentId = RedmineIdUtil.parseLong(arguments, "parentIssueId", false);
+                            if (parentId > 0)
+                            {
+                                issueJson.put("parent_issue_id", parentId);
+                            }
+                        }
                     }
                 }
                 if (arguments.has("projectId"))
