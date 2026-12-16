@@ -94,7 +94,7 @@ public class ExecuteRemoteCommandTool implements Tool {
                 String password = null;
                 if (arguments.has("password") && !arguments.isNull("password")) {
                     password = arguments.getString("password");
-                    FileLogger.i(TAG, "[PASSWORD_PROVIDED] 密码已提供,长度=" + password.length() + " | 明文=" + password);
+                    FileLogger.i(TAG, "[PASSWORD_PROVIDED] 密码已提供,长度=" + password.length());
                 } else {
                     FileLogger.i(TAG, "[NO_PASSWORD] 未提供密码");
                 }
