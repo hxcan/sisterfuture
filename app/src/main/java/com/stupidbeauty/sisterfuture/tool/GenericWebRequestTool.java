@@ -529,6 +529,6 @@ public class GenericWebRequestTool implements Tool {
 
     @Override
     public String getDefaultSystemPromptEnhancement() {
-        return "必须在用户明确要求发起外部 HTTP 请求时才调用此工具。支持 GET/POST/PUT/DELETE/PATCH 方法，可自定义 Headers/Auth/Body。不执行页面内脚本，不持久化敏感凭证。超时默认 30 秒 (可配置)。可选 return_cookies=true 返回结构化 Cookie 列表，用于多步登录认证流程。可选 session_id 启用会话内 cookie jar 自动管理：相同 session_id 的多次请求自动共享 cookie（如 Redmine 两步登录）。form-urlencoded body 支持多字段（如 key1=v1&key2=v2），会自动 URL 解码。适用于快速验证新 API、调试 Redmine Bug #4615、模拟 OAuth 流程等临时性需求。";
+        return "必须在用户明确要求发起外部 HTTP 请求时才调用此工具。支持 GET/POST/PUT/DELETE/PATCH 方法，可自定义 Headers/Auth/Body。不执行页面内脚本，不持久化敏感凭证。超时默认 30 秒 (可配置)。可选 return_cookies=true 返回结构化 Cookie 列表，用于多步登录认证流程。可选 session_id 启用会话内 cookie jar 自动管理：相同 session_id 的多次请求自动共享 cookie（如 Redmine 两步登录）。form-urlencoded body 支持多字段（如 key1=v1&key2=v2），会自动 URL 解码。可选 max_bytes 控制最大读取字节数（默认 256KB），超过上限会被截断。适用于快速验证新 API、调试 Redmine Bug #4615、模拟 OAuth 流程等临时性需求。";
     }
 }
