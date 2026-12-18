@@ -7,6 +7,8 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import java.io.IOException;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
@@ -32,6 +34,10 @@ import java.util.concurrent.Executors;
  * */
 public class GenericWebRequestTool implements Tool {
     private static final String TAG = "GenericWebRequestTool";
+    // [Feature] 默认最大读取字节数：256KB，与 ToolResultLimiter.DEFAULT_MAX_CHARS 对齐
+    private static final int DEFAULT_MAX_BYTES = 262144;
+    // [Feature] max_bytes 参数允许的最大值：10MB（防止滥用）
+    private static final int MAX_BYTES_LIMIT = 10 * 1024 * 1024;
     private static final int DEFAULT_TIMEOUT_SEC = 30;
     private final Context context;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
@@ -103,7 +109,7 @@ public class GenericWebRequestTool implements Tool {
         JSONObject args = new JSONObject();
         if (raw == null) raw = new JSONObject();
         for (String key : new String[]{"method", "url", "headers", "body", "params",
-                "auth_type", "auth_value", "timeout_sec", "return_cookies", "session_id"}) {
+                "auth_type", "auth_value", "timeout_sec", "return_cookies", "session_id", "max_bytes"}) {
             String actual = key;
             if (!raw.has(key)) {
                 java.util.Iterator<String> keys = raw.keys();
@@ -209,6 +215,13 @@ public class GenericWebRequestTool implements Tool {
             JSONObject sessionIdParam = new JSONObject();
             sessionIdParam.put("type", "string");
             sessionIdParam.put("description", "会话标识 (可选)。传入相同 session_id 的多次请求会自动共享 cookie jar：自动注入该 session 已保存的 Cookie，并在响应后保存新 Set-Cookie。典型场景：Redmine 两步登录（GET /login 拿 CSRF → POST /login 带 CSRF → GET 下载附件）。不传则不启用会话管理，每次请求独立。");
+
+            // [Feature] 新增：max_bytes 参数，控制最大读取字节数
+            JSONObject maxBytesParam = new JSONObject();
+            maxBytesParam.put("type", "integer");
+            maxBytesParam.put("default", DEFAULT_MAX_BYTES);
+            maxBytesParam.put("description", "最大读取字节数 (可选)。默认 262144 (256KB)。超过此限制的响应会被截断，返回 truncated=true 和 warning 提示。如需获取大文件，请使用 downloadHttpFile 工具下载到本地。最大值 10MB (10485760)。");
+            properties.put("max_bytes", maxBytesParam);
             properties.put("session_id", sessionIdParam);
 
             parameters.put("properties", properties);
@@ -285,6 +298,90 @@ public class GenericWebRequestTool implements Tool {
         }
     }
 
+    /**
+     * [Feature] 新增：流式读取响应体，避免 OOM
+     * @param responseBody OkHttp 响应体
+     * @param maxBytes 最大读取字节数
+     * @param contentType Content-Type 头（用于推断字符编码）
+     * @return 读取结果（包含内容、是否截断、原始大小）
+     * */
+    private ReadResult readResponseBody(ResponseBody responseBody, int maxBytes, String contentType) {
+        ReadResult result = new ReadResult();
+        if (responseBody == null) {
+            result.content = "";
+            return result;
+        }
+
+        // 尝试从 Content-Length 获取原始大小
+        long contentLength = responseBody.contentLength();
+        if (contentLength > 0) {
+            result.originalSize = contentLength;
+        }
+
+        // 推断字符编码（从 Content-Type）
+        String charset = "UTF-8"; // 默认
+        if (contentType != null && contentType.toLowerCase().contains("charset=")) {
+            int charsetIdx = contentType.toLowerCase().indexOf("charset=");
+            charset = contentType.substring(charsetIdx + 8).trim();
+            if (charset.contains(";")) charset = charset.substring(0, charset.indexOf(";"));
+            charset = charset.trim();
+            // 移除引号
+            if (charset.startsWith("\"") || charset.startsWith("'")) {
+                charset = charset.substring(1);
+            }
+            if (charset.endsWith("\"") || charset.endsWith("'")) {
+                charset = charset.substring(0, charset.length() - 1);
+            }
+        }
+
+        InputStream is = null;
+        try {
+            is = responseBody.byteStream();
+            byte[] buffer = new byte[8192];
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            int bytesRead;
+            long totalRead = 0;
+
+            while ((bytesRead = is.read(buffer)) != -1) {
+                if (totalRead + bytesRead > maxBytes) {
+                    // 超限，只读到上限
+                    int remaining = (int)(maxBytes - totalRead);
+                    if (remaining > 0) {
+                        baos.write(buffer, 0, remaining);
+                        totalRead += remaining;
+                    }
+                    result.truncated = true;
+                    break;
+                }
+                baos.write(buffer, 0, bytesRead);
+                totalRead += bytesRead;
+            }
+
+            result.content = baos.toString(charset);
+            result.bytesRead = totalRead;
+
+        } catch (IOException e) {
+            android.util.Log.w(TAG, "读取响应体失败", e);
+            result.content = "";
+            result.error = "读取响应体失败: " + e.getMessage();
+        } finally {
+            if (is != null) {
+                try { is.close(); } catch (IOException ignored) {}
+            }
+        }
+
+        return result;
+    }
+
+    /** [Feature] 内部类：流式读取结果 */
+    private static class ReadResult {
+        String content = "";
+        long bytesRead = 0;
+        long originalSize = -1;
+        boolean truncated = false;
+        String error = null;
+    }
+
     @Override
     public void executeAsync(@NonNull JSONObject rawArguments, @NonNull OnResultCallback callback) {
         executor.execute(() -> {
@@ -320,6 +417,14 @@ public class GenericWebRequestTool implements Tool {
                 String sessionId = arguments.optString("session_id", null);
                 if (sessionId != null && sessionId.isEmpty()) {
                     sessionId = null; // 空字符串视为未传
+                }
+                // [Feature] 新增：max_bytes 参数
+                int maxBytes = arguments.optInt("max_bytes", DEFAULT_MAX_BYTES);
+                if (maxBytes <= 0) {
+                    maxBytes = DEFAULT_MAX_BYTES; // 0 或负数视为未设置，使用默认值
+                }
+                if (maxBytes > MAX_BYTES_LIMIT) {
+                    maxBytes = MAX_BYTES_LIMIT; // 超过上限则截断到上限
                 }
 
                 // 2. 构建请求
@@ -450,18 +555,32 @@ public class GenericWebRequestTool implements Tool {
                 }
 
                 // 4. 返回结构化结果
-                String responseBody = response.body() != null ? response.body().string() : "";
+                // [Feature] 4. 流式读取响应体，避免 OOM
+                String responseContentType = response.header("Content-Type");
+                ReadResult readResult = readResponseBody(response.body(), maxBytes, responseContentType);
+                String responseBody = readResult.content;
                 long durationMs = System.currentTimeMillis() - startTime;
 
                 JSONObject result = new JSONObject();
                 result.put("status_code", response.code());
                 result.put("headers", response.headers().toString());
                 result.put("body", responseBody);
+                result.put("body_length", responseBody.length());
                 result.put("duration_ms", durationMs);
                 result.put("success", response.isSuccessful());
                 result.put("url", url);
                 result.put("method", method);
                 result.put("timestamp", System.currentTimeMillis());
+
+                // [Feature] 截断信息
+                if (readResult.truncated) {
+                    result.put("truncated", true);
+                    result.put("max_bytes", maxBytes);
+                    if (readResult.originalSize > 0) {
+                        result.put("original_size", readResult.originalSize);
+                    }
+                    result.put("warning", "响应体超过 max_bytes 限制（" + maxBytes + " 字节），已被截断。如需完整内容，请增大 max_bytes 参数（最大 10MB）或使用 downloadHttpFile 工具下载到本地文件。");
+                }
 
                 // 🆕 新增：如果启用，返回结构化 Cookie 列表
                 // 修复：使用 HttpUrl.get(url) 将 String 转成 HttpUrl，避免编译错误
@@ -497,6 +616,11 @@ public class GenericWebRequestTool implements Tool {
                     JSONObject error = new JSONObject();
                     error.put("status", "error");
                     error.put("message", "HTTP 请求失败：" + response.code() + " " + response.message());
+                    // [Feature] 错误分支也标注截断信息
+                    if (readResult.truncated) {
+                        error.put("truncated", true);
+                        error.put("max_bytes", maxBytes);
+                    }
                     error.put("raw_body", responseBody);
                     error.put("status_code", response.code());
                     // 出错时也返回 cookies，方便调试登录失败场景
