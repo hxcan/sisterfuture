@@ -104,12 +104,12 @@ public class GenericWebRequestTool implements Tool {
         return null;
     }
 
-        for (String key : new String[]{"method", "url", "headers", "body", "params",
-                "auth_type", "auth_value", "timeout_sec", "return_cookies", "session_id", "max_bytes"}) {
+    /** Normalize only known top-level keys; never rewrite user payload keys. */
+    static JSONObject normalizeArguments(JSONObject raw) throws JSONException {
         JSONObject args = new JSONObject();
         if (raw == null) raw = new JSONObject();
         for (String key : new String[]{"method", "url", "headers", "body", "params",
-                "auth_type", "auth_value", "timeout_sec", "return_cookies", "session_id"}) {
+                "auth_type", "auth_value", "timeout_sec", "return_cookies", "session_id", "max_bytes"}) {
             String actual = key;
             if (!raw.has(key)) {
                 java.util.Iterator<String> keys = raw.keys();
@@ -215,8 +215,6 @@ public class GenericWebRequestTool implements Tool {
             JSONObject sessionIdParam = new JSONObject();
             sessionIdParam.put("type", "string");
             sessionIdParam.put("description", "会话标识 (可选)。传入相同 session_id 的多次请求会自动共享 cookie jar：自动注入该 session 已保存的 Cookie，并在响应后保存新 Set-Cookie。典型场景：Redmine 两步登录（GET /login 拿 CSRF → POST /login 带 CSRF → GET 下载附件）。不传则不启用会话管理，每次请求独立。");
-            properties.put("session_id", sessionIdParam);
-
 
             // [Feature] 新增：max_bytes 参数，控制最大读取字节数
             JSONObject maxBytesParam = new JSONObject();
@@ -224,6 +222,8 @@ public class GenericWebRequestTool implements Tool {
             maxBytesParam.put("default", DEFAULT_MAX_BYTES);
             maxBytesParam.put("description", "最大读取字节数 (可选)。默认 262144 (256KB)。超过此限制的响应会被截断，返回 truncated=true 和 warning 提示。如需获取大文件，请使用 downloadHttpFile 工具下载到本地。最大值 10MB (10485760)。");
             properties.put("max_bytes", maxBytesParam);
+            properties.put("session_id", sessionIdParam);
+
             parameters.put("properties", properties);
             JSONArray required = new JSONArray();
             required.put("method").put("url");
@@ -292,6 +292,11 @@ public class GenericWebRequestTool implements Tool {
             for (Cookie cookie : cookies) {
                 jar.put(cookie.name(), cookie);
             }
+            android.util.Log.d(TAG, "Session [" + sessionId + "] saved " + cookies.size() + " cookie(s)");
+        } catch (Exception e) {
+            android.util.Log.w(TAG, "Failed to save cookies for session " + sessionId, e);
+        }
+    }
 
     /**
      * [Feature] 新增：流式读取响应体，避免 OOM
@@ -337,14 +342,6 @@ public class GenericWebRequestTool implements Tool {
             int bytesRead;
             long totalRead = 0;
 
-                // [Feature] 新增：max_bytes 参数
-                int maxBytes = arguments.optInt("max_bytes", DEFAULT_MAX_BYTES);
-                if (maxBytes <= 0) {
-                    maxBytes = DEFAULT_MAX_BYTES; // 0 或负数视为未设置，使用默认值
-                }
-                if (maxBytes > MAX_BYTES_LIMIT) {
-                    maxBytes = MAX_BYTES_LIMIT; // 超过上限则截断到上限
-                }
             while ((bytesRead = is.read(buffer)) != -1) {
                 if (totalRead + bytesRead > maxBytes) {
                     // 超限，只读到上限
@@ -384,11 +381,6 @@ public class GenericWebRequestTool implements Tool {
         boolean truncated = false;
         String error = null;
     }
-            android.util.Log.d(TAG, "Session [" + sessionId + "] saved " + cookies.size() + " cookie(s)");
-        } catch (Exception e) {
-            android.util.Log.w(TAG, "Failed to save cookies for session " + sessionId, e);
-        }
-    }
 
     @Override
     public void executeAsync(@NonNull JSONObject rawArguments, @NonNull OnResultCallback callback) {
@@ -425,6 +417,14 @@ public class GenericWebRequestTool implements Tool {
                 String sessionId = arguments.optString("session_id", null);
                 if (sessionId != null && sessionId.isEmpty()) {
                     sessionId = null; // 空字符串视为未传
+                }
+                // [Feature] 新增：max_bytes 参数
+                int maxBytes = arguments.optInt("max_bytes", DEFAULT_MAX_BYTES);
+                if (maxBytes <= 0) {
+                    maxBytes = DEFAULT_MAX_BYTES; // 0 或负数视为未设置，使用默认值
+                }
+                if (maxBytes > MAX_BYTES_LIMIT) {
+                    maxBytes = MAX_BYTES_LIMIT; // 超过上限则截断到上限
                 }
 
                 // 2. 构建请求
@@ -465,32 +465,20 @@ public class GenericWebRequestTool implements Tool {
                         }
                         builder.header("Authorization", "Bearer " + authValue);
                         break;
-                // [Feature] 4. 流式读取响应体，避免 OOM
-                String responseContentType = response.header("Content-Type");
-                ReadResult readResult = readResponseBody(response.body(), maxBytes, responseContentType);
-                String responseBody = readResult.content;
-                long durationMs = System.currentTimeMillis() - startTime;
-
-                JSONObject result = new JSONObject();
-                result.put("status_code", response.code());
-                result.put("headers", response.headers().toString());
-                result.put("body", responseBody);
-                result.put("body_length", responseBody.length());
-                result.put("duration_ms", durationMs);
-                result.put("success", response.isSuccessful());
-                result.put("url", url);
-                result.put("method", method);
-                result.put("timestamp", System.currentTimeMillis());
-
-                // [Feature] 截断信息
-                if (readResult.truncated) {
-                    result.put("truncated", true);
-                    result.put("max_bytes", maxBytes);
-                    if (readResult.originalSize > 0) {
-                        result.put("original_size", readResult.originalSize);
-                    }
-                    result.put("warning", "响应体超过 max_bytes 限制（" + maxBytes + " 字节），已被截断。如需完整内容，请增大 max_bytes 参数（最大 10MB）或使用 downloadHttpFile 工具下载到本地文件。");
+                    case "api_key":
+                        if (authValue == null || authValue.isEmpty()) {
+                            throw new IllegalArgumentException("API Key Auth 需要 auth_value 参数");
+                        }
+                        builder.header("X-API-Key", authValue);
+                        break;
+                    case "none":
+                    default:
+                        break;
                 }
+
+                // 处理 Body (仅 POST/PUT/PATCH)
+                RequestBody requestBody = null;
+                if (!method.equals("GET") && !method.equals("DELETE")) {
                     String contentType = "application/json";
                     if (builder.build().header("Content-Type") != null) {
                         contentType = builder.build().header("Content-Type");
@@ -516,11 +504,6 @@ public class GenericWebRequestTool implements Tool {
                                 formBuilder.add(key, value);
                             }
                         }
-                    // [Feature] 错误分支也标注截断信息
-                    if (readResult.truncated) {
-                        error.put("truncated", true);
-                        error.put("max_bytes", maxBytes);
-                    }
                         requestBody = formBuilder.build();
                     } else {
                         contentType = "text/plain";
@@ -572,18 +555,32 @@ public class GenericWebRequestTool implements Tool {
                 }
 
                 // 4. 返回结构化结果
-                String responseBody = response.body() != null ? response.body().string() : "";
+                // [Feature] 4. 流式读取响应体，避免 OOM
+                String responseContentType = response.header("Content-Type");
+                ReadResult readResult = readResponseBody(response.body(), maxBytes, responseContentType);
+                String responseBody = readResult.content;
                 long durationMs = System.currentTimeMillis() - startTime;
 
                 JSONObject result = new JSONObject();
                 result.put("status_code", response.code());
                 result.put("headers", response.headers().toString());
                 result.put("body", responseBody);
+                result.put("body_length", responseBody.length());
                 result.put("duration_ms", durationMs);
                 result.put("success", response.isSuccessful());
                 result.put("url", url);
                 result.put("method", method);
                 result.put("timestamp", System.currentTimeMillis());
+
+                // [Feature] 截断信息
+                if (readResult.truncated) {
+                    result.put("truncated", true);
+                    result.put("max_bytes", maxBytes);
+                    if (readResult.originalSize > 0) {
+                        result.put("original_size", readResult.originalSize);
+                    }
+                    result.put("warning", "响应体超过 max_bytes 限制（" + maxBytes + " 字节），已被截断。如需完整内容，请增大 max_bytes 参数（最大 10MB）或使用 downloadHttpFile 工具下载到本地文件。");
+                }
 
                 // 🆕 新增：如果启用，返回结构化 Cookie 列表
                 // 修复：使用 HttpUrl.get(url) 将 String 转成 HttpUrl，避免编译错误
@@ -619,6 +616,11 @@ public class GenericWebRequestTool implements Tool {
                     JSONObject error = new JSONObject();
                     error.put("status", "error");
                     error.put("message", "HTTP 请求失败：" + response.code() + " " + response.message());
+                    // [Feature] 错误分支也标注截断信息
+                    if (readResult.truncated) {
+                        error.put("truncated", true);
+                        error.put("max_bytes", maxBytes);
+                    }
                     error.put("raw_body", responseBody);
                     error.put("status_code", response.code());
                     // 出错时也返回 cookies，方便调试登录失败场景
@@ -637,7 +639,6 @@ public class GenericWebRequestTool implements Tool {
                             cookiesArray.put(cookieObj);
                         }
                         error.put("cookies", cookiesArray);
-                    }
                     callback.onResult(error);
                 }
 
@@ -651,6 +652,6 @@ public class GenericWebRequestTool implements Tool {
 
     @Override
     public String getDefaultSystemPromptEnhancement() {
-        return "必须在用户明确要求发起外部 HTTP 请求时才调用此工具。支持 GET/POST/PUT/DELETE/PATCH 方法，可自定义 Headers/Auth/Body。不执行页面内脚本，不持久化敏感凭证。超时默认 30 秒 (可配置)。可选 return_cookies=true 返回结构化 Cookie 列表，用于多步登录认证流程。可选 session_id 启用会话内 cookie jar 自动管理：相同 session_id 的多次请求自动共享 cookie（如 Redmine 两步登录）。form-urlencoded body 支持多字段（如 key1=v1&key2=v2），会自动 URL 解码。可选 max_bytes 控制最大读取字节数（默认 256KB），超过上限会被截断。适用于快速验证新 API、调试 Redmine Bug #4615、模拟 OAuth 流程等临时性需求。";
+        return "必须在用户明确要求发起外部 HTTP 请求时才调用此工具。支持 GET/POST/PUT/DELETE/PATCH 方法，可自定义 Headers/Auth/Body。不执行页面内脚本，不持久化敏感凭证。超时默认 30 秒 (可配置)。可选 return_cookies=true 返回结构化 Cookie 列表，用于多步登录认证流程。可选 session_id 启用会话内 cookie jar 自动管理：相同 session_id 的多次请求自动共享 cookie（如 Redmine 两步登录）。form-urlencoded body 支持多字段（如 key1=v1&key2=v2），会自动 URL 解码。适用于快速验证新 API、调试 Redmine Bug #4615、模拟 OAuth 流程等临时性需求。";
     }
 }
