@@ -639,6 +639,7 @@ public class GenericWebRequestTool implements Tool {
                             cookiesArray.put(cookieObj);
                         }
                         error.put("cookies", cookiesArray);
+                    }
                     callback.onResult(error);
                 }
 
