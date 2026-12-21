@@ -146,12 +146,12 @@ public class WanxiangTool implements Tool {
             // 🆕 多参考图参数（数组类型，最多 4 张）
             JSONObject referenceImagesParam = new JSONObject();
             referenceImagesParam.put("type", "array");
-            JSONArray refItems = new JSONArray();
+            // 🔧 2026-12-21 qwen4-max 兼容：JSON Schema 的 items 必须是对象，不能是数组
             JSONObject refItemSchema = new JSONObject();
             refItemSchema.put("type", "string");
             refItemSchema.put("description", "参考图本地路径或公网 URL");
-            refItems.put(refItemSchema);
-            referenceImagesParam.put("items", refItems);
+
+            referenceImagesParam.put("items", refItemSchema);
             referenceImagesParam.put("minItems", 1);
             referenceImagesParam.put("maxItems", MAX_REFERENCE_IMAGES);
             referenceImagesParam.put("description", "🆕【多参考图模式】参考图数组（1-4 张），每张是本地路径或公网 URL。本地图片自动转 base64 上传。适用于：多角色同框（角色 A 参考图 + 角色 B 参考图）、角色+场景同框（人物参考图 + 场景参考图）、道具+角色+场景。⚠️ 与 referenceImage 二选一：如果同时传，referenceImages 优先");
