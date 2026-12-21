@@ -749,7 +749,7 @@ public class TongYiClient
       }
 
 
-      // 🔍 qwen4-max 兼容性调查：HTTP 400 时打印完整请求体用于排查
+      // 🔍 qwen4-max 兼容性调查：HTTP 400 时把完整请求体写入文件
       if (statusCode == 400) {
         try {
           Buffer fullBodyBuffer = new Buffer();
@@ -757,10 +757,20 @@ public class TongYiClient
           if (errorRequestBody != null) {
             errorRequestBody.writeTo(fullBodyBuffer);
             String fullRequestBody = fullBodyBuffer.readUtf8();
-            FileLogger.e(NETWORK_TAG, "🔍 [QWEN4_DEBUG] 完整请求体 (requestId=" + requestId + "): " + fullRequestBody);
+            
+            // 写入文件到 /sdcard/Download/qwen4_debug/
+            java.io.File debugDir = new java.io.File(Environment.getExternalStorageDirectory(), "Download/qwen4_debug");
+            if (!debugDir.exists()) {
+              debugDir.mkdirs();
+            }
+            java.io.File debugFile = new java.io.File(debugDir, "request_" + requestId + ".json");
+            try (java.io.FileWriter writer = new java.io.FileWriter(debugFile)) {
+              writer.write(fullRequestBody);
+            }
+            FileLogger.e(NETWORK_TAG, "🔍 [QWEN4_DEBUG] 完整请求体已写入文件: " + debugFile.getAbsolutePath() + " (大小: " + fullRequestBody.length() + " 字符)");
           }
         } catch (Exception e) {
-          FileLogger.e(NETWORK_TAG, "🔍 [QWEN4_DEBUG] 读取完整请求体失败: " + e.getMessage());
+          FileLogger.e(NETWORK_TAG, "🔍 [QWEN4_DEBUG] 写入请求体文件失败: " + e.getMessage());
         }
       }
       FileLogger.e(NETWORK_TAG, "HTTP " + statusCode + " Error Body: " + errorBody);
