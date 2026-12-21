@@ -216,11 +216,12 @@ public class FtpFileRequestTool implements Tool
 
                     JSONObject result = new JSONObject();
                     result.put("status", "success");
-                    result.put("ftp_url", url);
+                    result.put("ftp_url", redactUrl(url));
                     result.put("file_saved", true);
                     result.put("phone_path", writeResult.path);
                     result.put("size", fileSize);
                     result.put("permission_note", writeResult.permissionNote);
+                    result.put("url_redacted", isUrlRedacted(url));
                     result.put("processed_at", System.currentTimeMillis());
                     callback.onResult(result);
                 }
@@ -241,9 +242,10 @@ public class FtpFileRequestTool implements Tool
                         JSONObject result = new JSONObject();
                         result.put("status", "success");
                         result.put("content", "[二进制文件，无法直接显示。请使用 save_to_phone=true 保存到手机]");
-                        result.put("url", url);
+                        result.put("url", redactUrl(url));
                         result.put("size", fileSize);
                         result.put("is_binary", true);
+                        result.put("url_redacted", isUrlRedacted(url));
                         result.put("processed_at", System.currentTimeMillis());
                         callback.onResult(result);
                         return;
@@ -252,9 +254,10 @@ public class FtpFileRequestTool implements Tool
                     JSONObject result = new JSONObject();
                     result.put("status", "success");
                     result.put("content", content);
-                    result.put("url", url);
+                    result.put("url", redactUrl(url));
                     result.put("size", fileSize);
                     result.put("is_binary", false);
+                    result.put("url_redacted", isUrlRedacted(url));
                     result.put("processed_at", System.currentTimeMillis());
                     callback.onResult(result);
                 }
@@ -277,6 +280,56 @@ public class FtpFileRequestTool implements Tool
                 catch (Exception ignored) {}
             }
         });
+    }
+
+    /**
+     * #974172970960 凭据安全：把 FTP URL 的凭据段（user:password）替换为 ***，避免明文密码进入返回值与会话历史。
+     * 仅用于返回值展示，不修改原始 url 变量，解析与认证逻辑不受影响。
+     * @param url 原始 FTP URL
+     * @return 脱敏后的 URL；无凭据段时原样返回
+     */
+    private String redactUrl(String url)
+    {
+        try
+        {
+            if (url == null || !url.startsWith("ftp://"))
+            {
+                return url;
+            }
+            String addr = url.substring(6);
+            int atIdx = addr.indexOf('@');
+            if (atIdx == -1)
+            {
+                return url;
+            }
+            return "ftp://***@" + addr.substring(atIdx + 1);
+        }
+        catch (Exception e)
+        {
+            Log.w(TAG, "URL 脱敏失败，返回原值", e);
+            return url;
+        }
+    }
+
+    /**
+     * #974172970960 凭据安全：判断 URL 是否会被 redactUrl 脱敏（即是否含凭据段）。
+     * @param url 原始 FTP URL
+     * @return true 表示本次返回值已脱敏
+     */
+    private boolean isUrlRedacted(String url)
+    {
+        try
+        {
+            if (url == null || !url.startsWith("ftp://"))
+            {
+                return false;
+            }
+            return url.substring(6).indexOf('@') != -1;
+        }
+        catch (Exception e)
+        {
+            return false;
+        }
     }
 
     private String getFileNameFromUrl(String url)
