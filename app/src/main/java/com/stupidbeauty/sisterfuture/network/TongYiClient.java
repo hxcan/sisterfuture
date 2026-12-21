@@ -748,6 +748,21 @@ public class TongYiClient
         return;
       }
 
+
+      // 🔍 qwen4-max 兼容性调查：HTTP 400 时打印完整请求体用于排查
+      if (statusCode == 400) {
+        try {
+          Buffer fullBodyBuffer = new Buffer();
+          RequestBody errorRequestBody = attemptedRequest.request.body();
+          if (errorRequestBody != null) {
+            errorRequestBody.writeTo(fullBodyBuffer);
+            String fullRequestBody = fullBodyBuffer.readUtf8();
+            FileLogger.e(NETWORK_TAG, "🔍 [QWEN4_DEBUG] 完整请求体 (requestId=" + requestId + "): " + fullRequestBody);
+          }
+        } catch (Exception e) {
+          FileLogger.e(NETWORK_TAG, "🔍 [QWEN4_DEBUG] 读取完整请求体失败: " + e.getMessage());
+        }
+      }
       FileLogger.e(NETWORK_TAG, "HTTP " + statusCode + " Error Body: " + errorBody);
       String errorPreview = errorBody.length() > 2000
         ? errorBody.substring(0, 2000) + "..."
