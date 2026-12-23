@@ -877,7 +877,6 @@ public class ContextManager
       {
         JSONObject currentObject =  history.get(i);
         String roleString = currentObject.getString("role");
-        FileLogger.d(TAG, "🔬 [NORM_LOOP] i=" + i + " | role=" + roleString + " | pendingAssistant=" + (pendingToolCallsObject != null) + " | matchedSoFar=" + matchedToolCallIds.size() + " | bufferedToolMsgs=" + matchedToolMessages.size());
 
         if (roleString.equals("assistant"))
         {
