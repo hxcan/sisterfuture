@@ -681,7 +681,7 @@ public class ContextManager
     return new JSONArray(history);
   }
 
-  // �� 直接返回内存中的历史列表（唯一真相源）
+  // 直接返回内存中的历史列表（唯一真相源）
   public List<JSONObject> getHistory()
   {
     if (memoryHistory == null)
