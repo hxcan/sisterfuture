@@ -233,6 +233,16 @@ private volatile boolean isImageProcessing = false;
   private int rateLimitRetryCount = 0;
   private static final int MAX_RATE_LIMIT_RETRIES = 3;
 
+  /**
+   * #979911781122 读取当前生效的单轮工具调用上限（配置项 max_consecutive_tool_calls）。
+   * 未配置时回落 ConfigItemManager 注册默认值（与原 MAX_TOOL_CALL_HOPS=8 一致，零回归）。
+   */
+  private int getMaxToolCallHops()
+  {
+    return com.stupidbeauty.sisterfuture.manager.ConfigItemManager.getInstance(this)
+      .getInt(com.stupidbeauty.sisterfuture.manager.ConfigItemManager.KEY_MAX_CONSECUTIVE_TOOL_CALLS);
+  }
+
   // A group of tool calls returned by one model response counts as one hop.
   private static final int MAX_TOOL_CALL_HOPS = 8;
   private static final int MAX_CONSECUTIVE_TOOL_ERROR_HOPS = 3;
@@ -1587,7 +1597,7 @@ imageUrl = url;
         logToolHopDiagnostic("model_tool_finish_after_increment", responseUsageTurnId,
           responseMessageId, "");
         FileLogger.i(TAG, "🔗 [TOOL_HOP] 当前工具调用跳数：" + toolCallHopCount
-          + " / " + MAX_TOOL_CALL_HOPS);
+          + " / " + getMaxToolCallHops());
 
         runOnUiThread(() ->
         {
@@ -2058,7 +2068,7 @@ imageUrl = url;
           + ", hasError=" + hopHasError
           + ", consecutiveErrorHops=" + consecutiveToolErrorHops);
 
-        if (toolCallHopCount >= MAX_TOOL_CALL_HOPS
+        if (toolCallHopCount >= getMaxToolCallHops()
           || consecutiveToolErrorHops >= MAX_CONSECUTIVE_TOOL_ERROR_HOPS)
         {
           stopToolCallChainAndAskOwner(hopHasError, failedTools, usageTurnId);
