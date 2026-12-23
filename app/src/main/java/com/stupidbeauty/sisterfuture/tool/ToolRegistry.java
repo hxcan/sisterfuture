@@ -129,6 +129,10 @@ public class ToolRegistry {
 
         // PDF 生成工具（renderPdf）- 任务 #1897
         toolManager.registerTool(new RenderPdfTool(context));
+
+        // 对话即设置：自身配置项读写工具（Redmine #979911861134 / #979911949918，父 #979248870642）
+        toolManager.registerTool(new ListAppConfigTool(context));
+        toolManager.registerTool(new SetAppConfigTool(context));
         toolManager.registerTool(new MergePdfTool(context));
     }
 }
