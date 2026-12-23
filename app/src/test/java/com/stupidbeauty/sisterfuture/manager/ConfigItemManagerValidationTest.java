@@ -1,0 +1,68 @@
+package com.stupidbeauty.sisterfuture.manager;
+
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+/**
+ * ConfigItemManager 纯静态校验逻辑测试（Redmine #979911781122）。
+ * 持久化读写依赖 Android SharedPreferences，由真机验收覆盖（父任务 #979248870642）。
+ */
+public class ConfigItemManagerValidationTest
+{
+  @Test public void firstItemRegisteredWithLegacyDefault()
+  {
+    ConfigItemManager.ConfigItem item =
+      ConfigItemManager.getDefinition(ConfigItemManager.KEY_MAX_CONSECUTIVE_TOOL_CALLS);
+    assertNotNull(item);
+    assertEquals("int", item.type);
+    // 默认值必须与原 SisterFutureActivity.MAX_TOOL_CALL_HOPS = 8 一致（零回归）。
+    assertEquals(8, item.defaultValue);
+    assertEquals(1, item.min);
+    assertEquals(100, item.max);
+    assertNotNull(item.description);
+    assertFalse(item.description.isEmpty());
+  }
+
+  @Test public void acceptsValuesWithinRange()
+  {
+    String key = ConfigItemManager.KEY_MAX_CONSECUTIVE_TOOL_CALLS;
+    assertNull(ConfigItemManager.validateInt(key, 1));
+    assertNull(ConfigItemManager.validateInt(key, 8));
+    assertNull(ConfigItemManager.validateInt(key, 20));
+    assertNull(ConfigItemManager.validateInt(key, 100));
+  }
+
+  @Test public void rejectsOutOfRangeValuesWithReadableMessage()
+  {
+    String key = ConfigItemManager.KEY_MAX_CONSECUTIVE_TOOL_CALLS;
+    String low = ConfigItemManager.validateInt(key, 0);
+    assertNotNull(low);
+    assertTrue(low.contains("1~100"));
+    String high = ConfigItemManager.validateInt(key, 101);
+    assertNotNull(high);
+    assertTrue(high.contains("越界"));
+  }
+
+  @Test public void rejectsUnknownKey()
+  {
+    assertNull(ConfigItemManager.getDefinition("no_such_key"));
+    assertNull(ConfigItemManager.getDefinition(null));
+    String error = ConfigItemManager.validateInt("no_such_key", 5);
+    assertNotNull(error);
+    assertTrue(error.contains("未知配置项"));
+  }
+
+  @Test public void registryIsReadOnlyAndContainsOnlyFirstBatch()
+  {
+    assertEquals(1, ConfigItemManager.getRegistry().size());
+    try
+    {
+      ConfigItemManager.getRegistry().clear();
+      fail("注册表应不可修改");
+    }
+    catch (UnsupportedOperationException expected)
+    {
+      // 预期：不可变 Map。
+    }
+  }
+}
