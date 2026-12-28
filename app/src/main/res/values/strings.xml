@@ -18,4 +18,6 @@
     <string name="session_delete_message">Delete this session? Its messages will be deleted too, and this cannot be undone.</string>
     <string name="session_delete_confirm">Delete</string>
     <string name="session_pinned_description">Pinned</string>
+    <!-- #984456397942 取消本次大模型请求 -->
+    <string name="cancel_request">取消</string>
 </resources>
