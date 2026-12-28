@@ -17,4 +17,6 @@
     <string name="session_delete_message">确定删除这个会话吗？其中的消息也会一并删除，且无法恢复。</string>
     <string name="session_delete_confirm">删除</string>
     <string name="session_pinned_description">已置顶</string>
+    <!-- #984456397942 取消本次大模型请求 -->
+    <string name="cancel_request">取消</string>
 </resources>
