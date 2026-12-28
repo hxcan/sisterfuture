@@ -70,6 +70,10 @@ public class TongYiClient
 
   // 🔗 新增：requestId ↔ messageId 映射表（用于追踪请求与消息的关联）
   private final Map<Long, String> requestIdToMessageIdMap = new ConcurrentHashMap<>();
+
+  // #984456397942 用户主动取消：每个请求一个独立令牌 + 在途 Call 句柄
+  private volatile CancelToken currentCancelToken = null;
+  private volatile Call currentInFlightCall = null;
   private final AtomicLong requestIdCounter = new AtomicLong(0);
 
   /**
@@ -246,6 +250,11 @@ public class TongYiClient
   // 🔗 新增：带 messageId 的请求方法
   public void sendChatRequest(JSONArray messages, boolean includeTools, OnResponseListener listener, Runnable onStreamComplete, String reservedMessageId)
   {
+    // #984456397942 每个请求独立令牌，避免上一次取消污染本次请求
+    final CancelToken cancelToken = new CancelToken();
+    currentCancelToken = cancelToken;
+    currentInFlightCall = null;
+
     final long requestId = requestIdCounter.incrementAndGet();
     final long submitTime = System.currentTimeMillis();
     final int queueSizeBefore = requestQueue.size();
@@ -281,7 +290,7 @@ public class TongYiClient
 
       try {
         // 执行实际的网络请求，传入 requestId 和 messageId
-        networkRequester.sendRequest(messages, includeTools, listener, onStreamComplete, requestId, reservedMessageId);
+        networkRequester.sendRequest(messages, includeTools, listener, onStreamComplete, requestId, reservedMessageId, cancelToken);
 
         final long endTime = System.currentTimeMillis();
         final long executionTime = endTime - startTime;
@@ -371,6 +380,34 @@ public class TongYiClient
     }
   }
 
+  // #984456397942 取消当前请求：置令牌并中断在途 Call
+  public boolean cancelCurrentRequest()
+  {
+    CancelToken token = currentCancelToken;
+    boolean hadToken = token != null && token.cancel();
+
+    Call call = currentInFlightCall;
+    if (call != null)
+    {
+      FileLogger.i(TAG, "🛑 [USER_CANCEL] 主人取消本次请求，正在中断在途 Call");
+      call.cancel();
+      return true;
+    }
+
+    FileLogger.i(TAG, "🛑 [USER_CANCEL] 已标记取消，当前无在途 Call");
+    return hadToken;
+  }
+
+  void recordInFlightCall(Call call)
+  {
+    currentInFlightCall = call;
+  }
+
+  void clearInFlightCall()
+  {
+    currentInFlightCall = null;
+  }
+
   public interface OnResponseListener
   {
     void onResponse(String response);
@@ -383,7 +420,7 @@ public class TongYiClient
 
   interface NetworkRequester
   {
-    void sendRequest(JSONArray messages, boolean includeTools, OnResponseListener listener, Runnable onStreamComplete, long requestId, String reservedMessageId);
+    void sendRequest(JSONArray messages, boolean includeTools, OnResponseListener listener, Runnable onStreamComplete, long requestId, String reservedMessageId, CancelToken cancelToken);
   }
 
   private static class OkHttpNetworkRequester implements NetworkRequester
@@ -415,7 +452,7 @@ public class TongYiClient
     }
 
     @Override
-    public void sendRequest(JSONArray messages, boolean includeTools, OnResponseListener listener, Runnable onStreamComplete, long requestId, String reservedMessageId)
+    public void sendRequest(JSONArray messages, boolean includeTools, OnResponseListener listener, Runnable onStreamComplete, long requestId, String reservedMessageId, CancelToken cancelToken)
     {
       ModelAccessPoint currentAccessPoint = accessPointManager.getCurrentAccessPoint();
       String apiKey = null;
@@ -434,7 +471,7 @@ public class TongYiClient
 
       // 🔗 记录请求信息
       FileLogger.d(NETWORK_TAG, "🔗 [REQUEST_INFO] requestId=" + requestId + " | messageId=" + reservedMessageId);
-      RequestLifecycle lifecycle = new RequestLifecycle(listener, onStreamComplete, tongYiClient, requestId);
+      RequestLifecycle lifecycle = new RequestLifecycle(listener, onStreamComplete, tongYiClient, requestId, cancelToken);
 
       try
       {
@@ -661,6 +698,14 @@ public class TongYiClient
     {
       if (lifecycle.isCompleted()) return;
 
+      // #984456397942 请求仍在队列中就被主人取消：直接走取消终态，不发起网络请求
+      if (lifecycle.isUserCancelled())
+      {
+        FileLogger.i(NETWORK_TAG, "🛑 [USER_CANCEL] 请求在队列中已被取消，不发起网络请求 (requestId=" + requestId + ")");
+        lifecycle.cancelled();
+        return;
+      }
+
       FileLogger.d(NETWORK_TAG, "URL: " + attempt.request.url());
       FileLogger.d(NETWORK_TAG, "Body length: " + attempt.requestCharCount
         + " chars, " + attempt.requestBodyBytes + " bytes");
@@ -669,12 +714,20 @@ public class TongYiClient
       try
       {
         Call call = client.newCall(attempt.request);
+        tongYiClient.recordInFlightCall(call);
         lifecycle.recordAttempt(attempt.requestBodyBytes, modelName);
         call.enqueue(new Callback()
         {
           @Override
           public void onFailure(Call call, IOException e)
           {
+            if (lifecycle.isUserCancelled())
+            {
+              FileLogger.i(NETWORK_TAG, "🛑 [USER_CANCEL] 请求已被主人取消，不标记接入点不可用 (requestId=" + requestId + ")");
+              lifecycle.cancelled();
+              return;
+            }
+
             FileLogger.e(NETWORK_TAG, "🌐 [HTTP_FAILURE] 请求失败 (requestId="
               + requestId + "): " + e.getMessage() + " | 线程："
               + Thread.currentThread().getName());
@@ -870,14 +923,16 @@ public class TongYiClient
       private final TongYiClient tongYiClient;
       private final long requestId;
       private final CompletionGate completionGate = new CompletionGate();
+      private final CancelToken cancelToken;
       private final RequestMetricsAccumulator metrics = new RequestMetricsAccumulator();
 
       private RequestLifecycle(OnResponseListener listener, Runnable onStreamComplete,
-                               TongYiClient tongYiClient, long requestId)
+                               TongYiClient tongYiClient, long requestId, CancelToken cancelToken)
       {
         this.listener = listener;
         this.onStreamComplete = onStreamComplete;
         this.tongYiClient = tongYiClient;
+        this.cancelToken = cancelToken;
         this.requestId = requestId;
       }
 
@@ -938,6 +993,32 @@ public class TongYiClient
         {
           tongYiClient.removeRequestIdMapping(requestId);
         }
+      }
+
+      // #984456397942 用户取消终态：与 succeed()/fail() 对称，走同一个 CompletionGate
+      private void cancelled()
+      {
+        if (!completionGate.tryComplete()) return;
+        try
+        {
+          deliverTerminalUsage(listener, metrics.snapshot(), requestId);
+          listener.onError(new UserCancelledException("主人取消了本次请求"));
+        }
+        catch (Exception callbackError)
+        {
+          FileLogger.e(NETWORK_TAG, "取消回调执行失败 (requestId=" + requestId + ")",
+            callbackError);
+        }
+        finally
+        {
+          tongYiClient.removeRequestIdMapping(requestId);
+          tongYiClient.clearInFlightCall();
+        }
+      }
+
+      private boolean isUserCancelled()
+      {
+        return cancelToken != null && cancelToken.isCancelled();
       }
 
       private void fail(Exception error)
@@ -1129,6 +1210,13 @@ public class TongYiClient
       }
       else
       {
+        if (lifecycle.isUserCancelled())
+        {
+          FileLogger.i(TAG, "🛑 [USER_CANCEL] SSE 流因取消而提前结束 (requestId=" + requestId + ")");
+          lifecycle.cancelled();
+          return;
+        }
+
         FileLogger.e(TAG, "SSE 流在 [DONE] 前结束 (requestId=" + requestId + ")");
         reportAccessPointUnavailable(accessPointManager, requestId);
         lifecycle.fail(new AccessPointUnavailableException(
@@ -1137,6 +1225,13 @@ public class TongYiClient
     }
     catch (Exception e)
     {
+      if (lifecycle.isUserCancelled())
+      {
+        FileLogger.i(TAG, "🛑 [USER_CANCEL] SSE 流读取被取消中断 (requestId=" + requestId + ")");
+        lifecycle.cancelled();
+        return;
+      }
+
       FileLogger.e(TAG, "SSE 流处理失败 (requestId=" + requestId + ")", e);
       reportAccessPointUnavailable(accessPointManager, requestId);
       lifecycle.fail(new AccessPointUnavailableException("Stream failed", e));
@@ -1184,6 +1279,38 @@ public class TongYiClient
     public String getCustomMessage()
     {
       return customMessage;
+    }
+  }
+
+  /**
+   * #984456397942 单个请求的取消令牌。
+   * 每个请求持有独立实例，避免「取消上一个请求」的标记污染后续请求。
+   */
+  static final class CancelToken
+  {
+    private final AtomicBoolean cancelled = new AtomicBoolean(false);
+
+    boolean cancel()
+    {
+      return cancelled.compareAndSet(false, true);
+    }
+
+    boolean isCancelled()
+    {
+      return cancelled.get();
+    }
+  }
+
+  /**
+   * #984456397942 主人主动取消本次请求。
+   * 与 AccessPointUnavailableException 严格区分：取消不得计入接入点失败次数，
+   * 也不得触发自动重试。
+   */
+  public static class UserCancelledException extends Exception
+  {
+    public UserCancelledException(String message)
+    {
+      super(message);
     }
   }
 
