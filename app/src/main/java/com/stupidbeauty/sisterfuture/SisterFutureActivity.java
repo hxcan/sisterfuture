@@ -217,6 +217,8 @@ private volatile boolean isImageProcessing = false;
   private Vibrator vibrator;
   @BindView(R.id.sendButtonn2) Button sendButtonn2;
   @BindView(R.id.commandRecognizebutton2) Button commandRecognizebutton2;
+  // #984456397942 取消本次大模型请求按钮（仅遮挡层存续期可见）
+  @BindView(R.id.cancelRequestButton) Button cancelRequestButton;
   @BindView(R.id.thinking_overlay) TextView thinking_overlay;
   @BindView(R.id.progressBar) ProgressBar progressBar;
   int ret = 0;
@@ -898,6 +900,24 @@ imageUrl = url;
     hideThinkingOverlay();
   }
 
+  /**
+   * #984456397942 取消本次大模型请求。
+   * 仅在遮挡层存续期（请求已发出、尚未收到任何数据）可用；
+   * 流式接收过程中的取消不在本次范围。
+   */
+  @OnClick(R.id.cancelRequestButton)
+  public void cancelRequestButton()
+  {
+    if (tongYiClient == null)
+    {
+      return;
+    }
+
+    FileLogger.i(TAG, "🛑 [USER_CANCEL] 主人点击取消按钮");
+    tongYiClient.cancelCurrentRequest();
+    hideThinkingOverlay();
+  }
+
   @OnClick(R.id.uploadImageButton)
   public void onUploadImageButton()
   {
@@ -977,6 +997,7 @@ imageUrl = url;
         ModelAccessPoint currentAp = modelAccessPointManager.getCurrentAccessPoint();
         thinking_overlay.setText(currentAp.getName() + " is thinking...");
 
+        cancelRequestButton.setVisibility(View.VISIBLE);
         thinking_overlay.setVisibility(View.VISIBLE);
         recognizeResulttextView.setEnabled(false);
         sendButtonn2.setEnabled(false);
@@ -994,6 +1015,7 @@ imageUrl = url;
       @Override
       public void run()
       {
+        cancelRequestButton.setVisibility(View.GONE);
         thinking_overlay.setVisibility(View.GONE);
         recognizeResulttextView.setEnabled(true);
         sendButtonn2.setEnabled(true);
@@ -1366,6 +1388,17 @@ imageUrl = url;
 
           String errorType = error.getClass().getSimpleName();
           String errorMsg = error.getMessage();
+
+          // #984456397942 主人主动取消：不重试、不计入接入点失败、不在会话中留痕
+          if (error instanceof TongYiClient.UserCancelledException)
+          {
+            FileLogger.i(TAG, "🛑 [USER_CANCEL] 主人已取消本次请求，不重试、不计失败 | requestId=" + requestId);
+            hideThinkingOverlay();
+            SisterFutureService.updateNotificationStatus(SisterFutureActivity.this, "已取消");
+            requestState.context.discardReservedMessageId(currentReservedMessageId);
+            finishUsageTurnWithoutFinalMessage(requestUsageTurnId);
+            return;
+          }
           FileLogger.e(TAG, "❌ [AI_ERROR] AI 响应错误 | 错误类型=" + errorType + " | 错误信息=" + errorMsg);
 
           FileLogger.e(TAG, "请求出错：" + errorType + " - " + errorMsg);

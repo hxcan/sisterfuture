@@ -46,6 +46,23 @@
     android:visibility="gone"
     android:text="accesspoint name is thinking..."
     android:elevation="10dp" />
+  <!-- #984456397942 取消本次大模型请求：仅在遮挡层存续期（尚未收到任何数据）显示 -->
+  <Button
+    android:id="@+id/cancelRequestButton"
+    android:layout_width="wrap_content"
+    android:layout_height="36dp"
+    android:layout_alignParentBottom="true"
+    android:layout_alignParentRight="true"
+    android:layout_margin="10dp"
+    android:background="@drawable/cancel_request_button_bg"
+    android:paddingLeft="14dp"
+    android:paddingRight="14dp"
+    android:text="@string/cancel_request"
+    android:textColor="@android:color/white"
+    android:textSize="13sp"
+    android:contentDescription="取消本次大模型请求"
+    android:visibility="gone"
+    android:elevation="11dp" />
 
   <Button
     android:layout_width="48dp"
