@@ -74,6 +74,8 @@ public class TongYiClient
   // #984456397942 用户主动取消：每个请求一个独立令牌 + 在途 Call 句柄
   private volatile CancelToken currentCancelToken = null;
   private volatile Call currentInFlightCall = null;
+  // #985041930211 会话级串行：队列 worker 等待单个请求真正结束的超时上限（防回调丢失导致死锁）
+  private static final long SESSION_SERIAL_AWAIT_TIMEOUT_MS = 30L * 60L * 1000L;
   private final AtomicLong requestIdCounter = new AtomicLong(0);
 
   /**
@@ -84,9 +86,21 @@ public class TongYiClient
   {
     private final AtomicBoolean completed = new AtomicBoolean(false);
 
+    private java.util.concurrent.CountDownLatch terminalLatch;
+
+    void bindTerminalLatch(java.util.concurrent.CountDownLatch latch)
+    {
+      this.terminalLatch = latch;
+    }
+
     boolean tryComplete()
     {
-      return completed.compareAndSet(false, true);
+      boolean won = completed.compareAndSet(false, true);
+      if (won && terminalLatch != null)
+      {
+        terminalLatch.countDown();
+      }
+      return won;
     }
 
     boolean isCompleted()
@@ -251,6 +265,8 @@ public class TongYiClient
   public void sendChatRequest(JSONArray messages, boolean includeTools, OnResponseListener listener, Runnable onStreamComplete, String reservedMessageId)
   {
     // #984456397942 每个请求独立令牌，避免上一次取消污染本次请求
+    // #985041930211 会话级串行：每个请求一个终态闩锁，队列 worker 必须等它归零才取下一个请求
+    final java.util.concurrent.CountDownLatch terminalLatch = new java.util.concurrent.CountDownLatch(1);
     final CancelToken cancelToken = new CancelToken();
     currentCancelToken = cancelToken;
     currentInFlightCall = null;
@@ -290,9 +306,26 @@ public class TongYiClient
 
       try {
         // 执行实际的网络请求，传入 requestId 和 messageId
-        networkRequester.sendRequest(messages, includeTools, listener, onStreamComplete, requestId, reservedMessageId, cancelToken);
+        networkRequester.sendRequest(messages, includeTools, listener, onStreamComplete, requestId, reservedMessageId, cancelToken, terminalLatch);
 
         final long endTime = System.currentTimeMillis();
+        // #985041930211 会话级串行：阻塞等待本请求真正结束（含 SSE 流读取完成），
+        // 避免队列 worker 在上一个请求仍在途时就发出下一个请求。
+        try
+        {
+          boolean terminalReached = terminalLatch.await(
+            SESSION_SERIAL_AWAIT_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+          if (!terminalReached)
+          {
+            FileLogger.w(TAG, "⚠️ [SESSION_SERIAL] 等待请求终态超时，继续处理下一个 (requestId="
+              + requestId + ")");
+          }
+        }
+        catch (InterruptedException interrupted)
+        {
+          FileLogger.w(TAG, "⚠️ [SESSION_SERIAL] 等待请求终态被中断 (requestId=" + requestId + ")");
+          Thread.currentThread().interrupt();
+        }
         final long executionTime = endTime - startTime;
 
         FileLogger.d(TAG, "🔒 [QUEUE_DONE] 请求 #" + totalRequests + " (requestId=" + requestId + ") 完成 | 执行时间：" + executionTime + "ms | 总耗时：" + (waitTime + executionTime) + "ms");
@@ -304,6 +337,7 @@ public class TongYiClient
           FileLogger.i(TAG, "🔒 [QUEUE_STATS] 队列统计 | 总请求数：" + totalRequests + " | 平均等待时间：" + avgWaitTime + "ms | 队列最大长度：" + highWaterMark);
         }
       } catch (Exception e) {
+        terminalLatch.countDown();
         FileLogger.e(TAG, "🔒 [QUEUE_ERROR] 请求 #" + totalRequests + " (requestId=" + requestId + ") 执行失败", e);
         deliverTerminalUsage(listener, null, requestId);
         try
@@ -420,7 +454,7 @@ public class TongYiClient
 
   interface NetworkRequester
   {
-    void sendRequest(JSONArray messages, boolean includeTools, OnResponseListener listener, Runnable onStreamComplete, long requestId, String reservedMessageId, CancelToken cancelToken);
+    void sendRequest(JSONArray messages, boolean includeTools, OnResponseListener listener, Runnable onStreamComplete, long requestId, String reservedMessageId, CancelToken cancelToken, java.util.concurrent.CountDownLatch terminalLatch);
   }
 
   private static class OkHttpNetworkRequester implements NetworkRequester
@@ -452,7 +486,7 @@ public class TongYiClient
     }
 
     @Override
-    public void sendRequest(JSONArray messages, boolean includeTools, OnResponseListener listener, Runnable onStreamComplete, long requestId, String reservedMessageId, CancelToken cancelToken)
+    public void sendRequest(JSONArray messages, boolean includeTools, OnResponseListener listener, Runnable onStreamComplete, long requestId, String reservedMessageId, CancelToken cancelToken, java.util.concurrent.CountDownLatch terminalLatch)
     {
       ModelAccessPoint currentAccessPoint = accessPointManager.getCurrentAccessPoint();
       String apiKey = null;
@@ -471,7 +505,7 @@ public class TongYiClient
 
       // 🔗 记录请求信息
       FileLogger.d(NETWORK_TAG, "🔗 [REQUEST_INFO] requestId=" + requestId + " | messageId=" + reservedMessageId);
-      RequestLifecycle lifecycle = new RequestLifecycle(listener, onStreamComplete, tongYiClient, requestId, cancelToken);
+      RequestLifecycle lifecycle = new RequestLifecycle(listener, onStreamComplete, tongYiClient, requestId, cancelToken, terminalLatch);
 
       try
       {
@@ -924,15 +958,18 @@ public class TongYiClient
       private final long requestId;
       private final CompletionGate completionGate = new CompletionGate();
       private final CancelToken cancelToken;
+      private final java.util.concurrent.CountDownLatch terminalLatch;
       private final RequestMetricsAccumulator metrics = new RequestMetricsAccumulator();
 
       private RequestLifecycle(OnResponseListener listener, Runnable onStreamComplete,
-                               TongYiClient tongYiClient, long requestId, CancelToken cancelToken)
+                               TongYiClient tongYiClient, long requestId, CancelToken cancelToken, java.util.concurrent.CountDownLatch terminalLatch)
       {
         this.listener = listener;
         this.onStreamComplete = onStreamComplete;
         this.tongYiClient = tongYiClient;
         this.cancelToken = cancelToken;
+        this.terminalLatch = terminalLatch;
+        this.completionGate.bindTerminalLatch(terminalLatch);
         this.requestId = requestId;
       }
 
