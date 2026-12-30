@@ -58,68 +58,71 @@ public class RunUiScriptTool implements Tool {
 
             JSONObject stepSchema = new JSONObject();
             stepSchema.put("type", "object");
-            stepSchema.put("properties", new JSONObject()
-                .put("action", new JSONObject()
-                    .put("type", "string")
-                    .put("enum", new org.json.JSONArray(new String[]{
-                        "wait", "waitForText", "click", "input", "scroll", "scrollTo",
-                        "assert", "global", "tap", "selectFile", "dump"}))
-                    .put("description", "步骤类型"))
-                .put("ms", new JSONObject()
-                    .put("type", "integer")
-                    .put("description", "wait 的等待毫秒数"))
-                .put("timeoutMs", new JSONObject()
-                    .put("type", "integer")
-                    .put("description", "waitForText / assert 的超时毫秒，默认 10000"))
-                .put("text", new JSONObject()
-                    .put("type", "string")
-                    .put("description", "匹配文本 / 要写入的文本 / 断言文本"))
-                .put("textMode", new JSONObject()
-                    .put("type", "string")
-                    .put("enum", new org.json.JSONArray(new String[]{"exact", "contains", "regex"}))
-                    .put("description", "文本匹配模式，默认 exact"))
-                .put("resourceId", new JSONObject()
-                    .put("type", "string")
-                    .put("description", "按 resource-id 匹配"))
-                .put("contentDesc", new JSONObject()
-                    .put("type", "string")
-                    .put("description", "按 content-desc 匹配"))
-                .put("className", new JSONObject()
-                    .put("type", "string")
-                    .put("description", "按类名匹配"))
-                .put("index", new JSONObject()
-                    .put("type", "integer")
-                    .put("description", "命中候选中的下标，默认 0"))
-                .put("target", new JSONObject()
-                    .put("type", "object")
-                    .put("description", "input 步骤的定位目标（子对象，字段同选择器）"))
-                .put("direction", new JSONObject()
-                    .put("type", "string")
-                    .put("enum", new org.json.JSONArray(new String[]{"down", "up"}))
-                    .put("description", "scroll 方向，默认 down"))
-                .put("globalAction", new JSONObject()
-                    .put("type", "string")
-                    .put("description", "global 步骤的全局动作名（back/home/recents/notifications）"))
-                .put("x", new JSONObject()
-                    .put("type", "integer")
-                    .put("description", "tap 的坐标 X"))
-                .put("y", new JSONObject()
-                    .put("type", "integer")
-                    .put("description", "tap 的坐标 Y"))
-                .put("fileName", new JSONObject()
-                    .put("type", "string")
-                    .put("description", "selectFile 要选中的文件名"))
-                .put("tag", new JSONObject()
-                    .put("type", "string")
-                    .put("description", "dump 步骤的落盘标签"))));
+            // 用独立变量构造，避免深层链式嵌套导致括号配对错误
+            JSONObject stepProps = new JSONObject();
+            stepProps.put("action", new JSONObject()
+                .put("type", "string")
+                .put("enum", new org.json.JSONArray(new String[]{
+                    "wait", "waitForText", "click", "input", "scroll", "scrollTo",
+                    "assert", "global", "tap", "selectFile", "dump"}))
+                .put("description", "步骤类型"));
+            stepProps.put("ms", new JSONObject()
+                .put("type", "integer")
+                .put("description", "wait 的等待毫秒数"));
+            stepProps.put("timeoutMs", new JSONObject()
+                .put("type", "integer")
+                .put("description", "waitForText / assert 的超时毫秒，默认 10000"));
+            stepProps.put("text", new JSONObject()
+                .put("type", "string")
+                .put("description", "匹配文本 / 要写入的文本 / 断言文本"));
+            stepProps.put("textMode", new JSONObject()
+                .put("type", "string")
+                .put("enum", new org.json.JSONArray(new String[]{"exact", "contains", "regex"}))
+                .put("description", "文本匹配模式，默认 exact"));
+            stepProps.put("resourceId", new JSONObject()
+                .put("type", "string")
+                .put("description", "按 resource-id 匹配"));
+            stepProps.put("contentDesc", new JSONObject()
+                .put("type", "string")
+                .put("description", "按 content-desc 匹配"));
+            stepProps.put("className", new JSONObject()
+                .put("type", "string")
+                .put("description", "按类名匹配"));
+            stepProps.put("index", new JSONObject()
+                .put("type", "integer")
+                .put("description", "命中候选中的下标，默认 0"));
+            stepProps.put("target", new JSONObject()
+                .put("type", "object")
+                .put("description", "input 步骤的定位目标（子对象，字段同选择器）"));
+            stepProps.put("direction", new JSONObject()
+                .put("type", "string")
+                .put("enum", new org.json.JSONArray(new String[]{"down", "up"}))
+                .put("description", "scroll 方向，默认 down"));
+            stepProps.put("globalAction", new JSONObject()
+                .put("type", "string")
+                .put("description", "global 步骤的全局动作名（back/home/recents/notifications）"));
+            stepProps.put("x", new JSONObject()
+                .put("type", "integer")
+                .put("description", "tap 的坐标 X"));
+            stepProps.put("y", new JSONObject()
+                .put("type", "integer")
+                .put("description", "tap 的坐标 Y"));
+            stepProps.put("fileName", new JSONObject()
+                .put("type", "string")
+                .put("description", "selectFile 要选中的文件名"));
+            stepProps.put("tag", new JSONObject()
+                .put("type", "string")
+                .put("description", "dump 步骤的落盘标签"));
+            stepSchema.put("properties", stepProps);
 
             JSONObject parameters = new JSONObject();
             parameters.put("type", "object");
-            parameters.put("properties", new JSONObject()
-                .put("steps", new JSONObject()
-                    .put("type", "array")
-                    .put("description", "要依次执行的步骤列表"))
+            JSONObject paramProps = new JSONObject();
+            paramProps.put("steps", new JSONObject()
+                .put("type", "array")
+                .put("description", "要依次执行的步骤列表")
                 .put("items", stepSchema));
+            parameters.put("properties", paramProps);
             );
             parameters.put("required", new org.json.JSONArray(new String[]{"steps"}));
 
