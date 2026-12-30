@@ -97,9 +97,9 @@ public class RunUiScriptTool implements Tool {
                     .put("type", "string")
                     .put("enum", new org.json.JSONArray(new String[]{"down", "up"}))
                     .put("description", "scroll 方向，默认 down"))
-                .put("action", new JSONObject()
+                .put("globalAction", new JSONObject()
                     .put("type", "string")
-                    .put("description", "global 步骤的全局动作名"))
+                    .put("description", "global 步骤的全局动作名（back/home/recents/notifications）"))
                 .put("x", new JSONObject()
                     .put("type", "integer")
                     .put("description", "tap 的坐标 X"))
@@ -111,7 +111,7 @@ public class RunUiScriptTool implements Tool {
                     .put("description", "selectFile 要选中的文件名"))
                 .put("tag", new JSONObject()
                     .put("type", "string")
-                    .put("description", "dump 步骤的落盘标签"));
+                    .put("description", "dump 步骤的落盘标签")));
 
             JSONObject parameters = new JSONObject();
             parameters.put("type", "object");
@@ -204,7 +204,7 @@ public class RunUiScriptTool implements Tool {
                     message = ok ? "断言通过" : "断言失败，目标文本未出现";
                 }
                 else if ("global".equalsIgnoreCase(action)) {
-                    int actionId = mapGlobal(step.optString("action", "back"));
+                    int actionId = mapGlobal(step.optString("globalAction", "back"));
                     ok = actionId != -1 && service.performGlobalAction(actionId);
                     message = ok ? "全局动作成功" : "全局动作失败";
                 }
