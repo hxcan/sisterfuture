@@ -569,14 +569,6 @@ public class UiAccessibilityService extends AccessibilityService
   }
 
   /**
-   * 执行全局动作（带完成回调）。
-   */
-  public boolean execGlobalAction(int actionId, AccessibilityService.GestureResultCallback callback)
-  {
-    return super.performGlobalAction(actionId, callback, null);
-  }
-
-  /**
    * ⭐ 在指定坐标执行一次点击手势（自绘 UI 降级路径用）。
    */
   public boolean tapAt(int x, int y)
