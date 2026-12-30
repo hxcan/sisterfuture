@@ -107,6 +107,9 @@ public class RunUiScriptTool implements Tool {
             stepProps.put("y", new JSONObject()
                 .put("type", "integer")
                 .put("description", "tap 的坐标 Y"));
+            stepProps.put("durationMs", new JSONObject()
+                .put("type", "integer")
+                .put("description", "tap 的按压时长毫秒，默认 60。自定义控件过滤短手势时可调大（如 150）。"));
             stepProps.put("fileName", new JSONObject()
                 .put("type", "string")
                 .put("description", "selectFile 要选中的文件名"));
@@ -211,7 +214,7 @@ public class RunUiScriptTool implements Tool {
                     message = ok ? "全局动作成功" : "全局动作失败";
                 }
                 else if ("tap".equalsIgnoreCase(action)) {
-                    ok = service.tapAt(step.optInt("x", 0), step.optInt("y", 0));
+                    ok = service.tapAt(step.optInt("x", 0), step.optInt("y", 0), step.optLong("durationMs", 60));
                     message = ok ? "坐标点击成功" : "坐标点击失败";
                 }
                 else if ("selectFile".equalsIgnoreCase(action)) {
@@ -309,16 +312,34 @@ public class RunUiScriptTool implements Tool {
      */
     private boolean doInput(UiAccessibilityService service, JSONObject step, JSONObject stepResult) throws Exception {
         String value = step.optString("text", "");
+        boolean append = step.optBoolean("append", false);
         JSONObject target = step.optJSONObject("target");
-        JSONObject selectorSource = target != null ? target : step;
-        UiSelector selector = buildSelector(selectorSource);
+        UiSelector selector;
+        if (target != null) {
+            // 定位与写入文本分离：target 子对象纯用于定位
+            selector = buildSelector(target);
+        } else {
+            // 无 target 时，text 是待写入内容，不能拿它当匹配条件
+            JSONObject locateOnly = new JSONObject();
+            locateOnly.put("resourceId", step.optString("resourceId", ""));
+            locateOnly.put("contentDesc", step.optString("contentDesc", ""));
+            locateOnly.put("className", step.optString("className", ""));
+            if (step.has("index")) {
+                locateOnly.put("index", step.optInt("index", 0));
+            }
+            selector = buildSelector(locateOnly);
+        }
+        if (selector.isEmpty()) {
+            stepResult.put("inputOutcome", "定位条件为空：请用 target 子对象或 resourceId/contentDesc/className 指定输入框");
+            return false;
+        }
         List<UiNode> hits = UiToolSupport.findInCurrent(service, selector);
         if (hits.isEmpty()) {
             return false;
         }
         UiNode node = hits.get(0);
         stepResult.put("target", node.describe());
-        String outcome = service.inputText(node, value, false);
+        String outcome = service.inputText(node, value, append);
         stepResult.put("inputOutcome", outcome);
         return outcome.contains("成功");
     }
