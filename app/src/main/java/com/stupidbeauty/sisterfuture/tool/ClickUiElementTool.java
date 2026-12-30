@@ -52,6 +52,9 @@ public class ClickUiElementTool implements Tool {
                 .put("y", new JSONObject()
                     .put("type", "integer")
                     .put("description", "可选，配合 x 使用。"))
+                .put("path", new JSONObject()
+                    .put("type", "string")
+                    .put("description", "可选，按层级路径精确定位（如 0/0/1/2）。用于无 resource-id 且无文本的容器（如底部导航 tab）。路径可从 dumpUiHierarchy / findUiElement 返回的 path 字段取得。"))
             );
 
             functionDef.put("parameters", parameters);
@@ -90,6 +93,32 @@ public class ClickUiElementTool implements Tool {
             result.put("message", ok ? "坐标点击成功" : "坐标点击手势分发失败");
             result.put("x", x);
             result.put("y", y);
+            return result;
+        }
+
+        // ---- 按层级路径精确点击（无 id 无文本的容器，如底部导航 tab）----
+        String pathArg = arguments.optString("path", "");
+        if (!pathArg.isEmpty()) {
+            List<UiNode> nodesForPath = service.collectNodes();
+            UiNode pathTarget = null;
+            for (UiNode n : nodesForPath) {
+                if (pathArg.equals(n.path)) {
+                    pathTarget = n;
+                    break;
+                }
+            }
+            if (pathTarget == null) {
+                result.put("status", "failed");
+                result.put("message", "未找到路径为 " + pathArg + " 的节点（界面可能已变化，请重新 dumpUiHierarchy）");
+                result.put("path", pathArg);
+                result.put("totalNodes", nodesForPath.size());
+                return result;
+            }
+            String pathOutcome = service.clickNode(pathTarget);
+            result.put("status", pathOutcome.contains("成功") ? "success" : "failed");
+            result.put("message", pathOutcome);
+            result.put("path", pathArg);
+            result.put("clicked", pathTarget.describe());
             return result;
         }
 
