@@ -241,4 +241,378 @@ public class UiAccessibilityService extends AccessibilityService
     Log.i(TAG, "探针已落盘: " + file.getAbsolutePath());
     return file.getAbsolutePath();
   }
+  /**
+   * ⭐ 按层级路径重新定位 AccessibilityNodeInfo。
+   *
+   * UiNode 是抽象描述（不含系统句柄），执行动作时需据此找回真实节点。
+   * path 形如 "0/2/5"，由 collectNodes 生成。
+   *
+   * ⚠️ 下标计数必须与 collectInto 的遍历顺序一致（先子后父）。
+   *
+   * @return 找到的节点（调用方负责 recycle）；找不到返回 null
+   */
+  public AccessibilityNodeInfo findByPath(String path)
+  {
+    if (path == null || path.isEmpty())
+    {
+      return null;
+    }
+    AccessibilityNodeInfo root = getRootInActiveWindow();
+    if (root == null)
+    {
+      return null;
+    }
+    try
+    {
+      String[] segments = path.split("/");
+      AccessibilityNodeInfo current = root;
+      for (int i = 1; i < segments.length; i++)
+      {
+        int index;
+        try
+        {
+          index = Integer.parseInt(segments[i]);
+        }
+        catch (NumberFormatException e)
+        {
+          return null;
+        }
+        AccessibilityNodeInfo next = null;
+        int childCount = current.getChildCount();
+        int realIndex = 0;
+        for (int c = 0; c < childCount; c++)
+        {
+          AccessibilityNodeInfo child = current.getChild(c);
+          if (child == null)
+          {
+            continue;
+          }
+          try
+          {
+            int consumed = countSubtree(child);
+            if (realIndex == index)
+            {
+              next = AccessibilityNodeInfo.obtain(child);
+              break;
+            }
+            realIndex += consumed;
+          }
+          finally
+          {
+            child.recycle();
+          }
+        }
+        if (next == null)
+        {
+          return null;
+        }
+        if (current != root)
+        {
+          current.recycle();
+        }
+        current = next;
+      }
+      return current;
+    }
+    finally
+    {
+      if (root != null)
+      {
+        root.recycle();
+      }
+    }
+  }
+
+  /**
+   * 统计某节点在 collectNodes 输出中占用的下标数量（含自身与所有子孙）。
+   * ⚠️ 必须与 collectInto 的「先子后父」写入顺序一致。
+   */
+  private int countSubtree(AccessibilityNodeInfo info)
+  {
+    if (info == null)
+    {
+      return 0;
+    }
+    int count = 1;
+    int childCount = info.getChildCount();
+    for (int i = 0; i < childCount; i++)
+    {
+      AccessibilityNodeInfo child = info.getChild(i);
+      if (child == null)
+      {
+        continue;
+      }
+      try
+      {
+        count += countSubtree(child);
+      }
+      finally
+      {
+        child.recycle();
+      }
+    }
+    return count;
+  }
+
+  /**
+   * ⭐ 点击元素。优先 performClick，失败降级为坐标手势点击。
+   *
+   * @return 操作结果描述
+   */
+  public String clickNode(UiNode target)
+  {
+    if (target == null)
+    {
+      return "元素为空";
+    }
+    AccessibilityNodeInfo info = findByPath(target.path);
+    if (info == null)
+    {
+      return "未能按路径 " + target.path + " 重新定位到元素（界面可能已变化）";
+    }
+    try
+    {
+      if (info.isClickable() && info.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+      {
+        return "performClick 成功";
+      }
+      Rect bounds = new Rect();
+      info.getBoundsInScreen(bounds);
+      if (bounds.width() <= 0 || bounds.height() <= 0)
+      {
+        return "元素不可点击且无有效坐标";
+      }
+      float x = bounds.centerX();
+      float y = bounds.centerY();
+      GestureDescription gesture = new GestureDescription.Builder()
+        .addStroke(new GestureDescription.StrokeDescription(
+          new Path().moveTo(x, y), 0, 60))
+        .build();
+      if (dispatchGesture(gesture, null, null))
+      {
+        return "坐标点击成功 (" + (int) x + "," + (int) y + ")";
+      }
+      return "坐标点击手势分发失败";
+    }
+    finally
+    {
+      if (info != null)
+      {
+        info.recycle();
+      }
+    }
+  }
+
+  /**
+   * ⭐ 设置元素文本。
+   *
+   * @param append true = 追加到现有文本；false = 直接写入
+   */
+  public String inputText(UiNode target, String text, boolean append)
+  {
+    if (target == null)
+    {
+      return "元素为空";
+    }
+    if (text == null)
+    {
+      return "待输入文本为空";
+    }
+    AccessibilityNodeInfo info = findByPath(target.path);
+    if (info == null)
+    {
+      return "未能按路径 " + target.path + " 重新定位到元素（界面可能已变化）";
+    }
+    try
+    {
+      Bundle args = new Bundle();
+      args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
+      if (info.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args))
+      {
+        return "ACTION_SET_TEXT 成功";
+      }
+      return "元素不支持设置文本（可能不是可编辑控件）";
+    }
+    finally
+    {
+      if (info != null)
+      {
+        info.recycle();
+      }
+    }
+  }
+
+  /**
+   * ⭐ 让元素滚动到可见。
+   */
+  public String scrollToVisible(UiNode target)
+  {
+    if (target == null)
+    {
+      return "元素为空";
+    }
+    AccessibilityNodeInfo info = findByPath(target.path);
+    if (info == null)
+    {
+      return "未能按路径 " + target.path + " 重新定位到元素（界面可能已变化）";
+    }
+    try
+    {
+      if (info.performAction(AccessibilityNodeInfo.ACTION_SCROLL_TO_VISIBLE))
+      {
+        return "滚动到可见成功";
+      }
+      return "元素不支持滚动到可见";
+    }
+    finally
+    {
+      if (info != null)
+      {
+        info.recycle();
+      }
+    }
+  }
+
+  /**
+   * ⭐ 向前 / 向后滚动当前可滚动容器。
+   *
+   * @param forward true = 向下滚（看更靠后内容）
+   */
+  public String scrollContainer(boolean forward)
+  {
+    AccessibilityNodeInfo root = getRootInActiveWindow();
+    if (root == null)
+    {
+      return "无法获取当前窗口";
+    }
+    try
+    {
+      AccessibilityNodeInfo scrollable = findScrollable(root);
+      if (scrollable == null)
+      {
+        return "当前界面没有可滚动容器";
+      }
+      try
+      {
+        int action = forward
+            ? AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+            : AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD;
+        if (scrollable.performAction(action))
+        {
+          return (forward ? "向下" : "向上") + "滚动成功";
+        }
+        return "滚动动作未被容器接受";
+      }
+      finally
+      {
+        if (scrollable != null)
+        {
+          scrollable.recycle();
+        }
+      }
+    }
+    finally
+    {
+      if (root != null)
+      {
+        root.recycle();
+      }
+    }
+  }
+
+  /**
+   * 深度优先查找第一个可滚动容器。
+   */
+  private AccessibilityNodeInfo findScrollable(AccessibilityNodeInfo info)
+  {
+    if (info == null)
+    {
+      return null;
+    }
+    if (info.isScrollable())
+    {
+      return AccessibilityNodeInfo.obtain(info);
+    }
+    int childCount = info.getChildCount();
+    for (int i = 0; i < childCount; i++)
+    {
+      AccessibilityNodeInfo child = info.getChild(i);
+      if (child == null)
+      {
+        continue;
+      }
+      try
+      {
+        AccessibilityNodeInfo found = findScrollable(child);
+        if (found != null)
+        {
+          return found;
+        }
+      }
+      finally
+      {
+        child.recycle();
+      }
+    }
+    return null;
+  }
+
+  /**
+   * ⭐ 执行全局动作（返回 / Home / 最近任务 / 通知栏）。
+   */
+  public boolean performGlobalAction(int actionId)
+  {
+    return performGlobalAction(actionId, null);
+  }
+
+  /**
+   * 执行全局动作（带完成回调）。
+   */
+  public boolean performGlobalAction(int actionId, AccessibilityService.GestureResultCallback callback)
+  {
+    return performGlobalAction(actionId, callback, null);
+  }
+
+  /**
+   * ⭐ 在指定坐标执行一次点击手势（自绘 UI 降级路径用）。
+   */
+  public boolean tapAt(int x, int y)
+  {
+    Path path = new Path();
+    path.moveTo(x, y);
+    GestureDescription gesture = new GestureDescription.Builder()
+      .addStroke(new GestureDescription.StrokeDescription(path, 0, 60))
+      .build();
+    return dispatchGesture(gesture, null, null);
+  }
+
+  /**
+   * ⭐ 在指定坐标执行一次滑动（自绘 UI 降级路径用）。
+   */
+  public boolean swipeAt(int fromX, int fromY, int toX, int toY, long durationMs)
+  {
+    Path path = new Path();
+    path.moveTo(fromX, fromY);
+    path.lineTo(toX, toY);
+    GestureDescription gesture = new GestureDescription.Builder()
+      .addStroke(new GestureDescription.StrokeDescription(path, 0, durationMs))
+      .build();
+    return dispatchGesture(gesture, null, null);
+  }
+
+  /**
+   * ⭐ 等待指定毫秒（供脚本步骤使用）。
+   */
+  public static void sleepMs(long ms)
+  {
+    try
+    {
+      Thread.sleep(Math.max(0, ms));
+    }
+    catch (InterruptedException e)
+    {
+      Thread.currentThread().interrupt();
+    }
+  }
+
 }
