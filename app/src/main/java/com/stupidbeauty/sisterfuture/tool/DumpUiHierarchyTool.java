@@ -154,8 +154,7 @@ public class DumpUiHierarchyTool implements Tool {
         result.put("savedTo", full.optString("savedTo", ""));
         result.put("nodes", summary);
         result.put("returnedCount", summary.length());
-        result.put("note", "完整节点树已落盘，可用 readPhoneFile 读取 savedTo 路径的文件查看全部节点。" +
-            (returnedCount < nodeCount 时提示截断)");
+        result.put("note", "完整节点树已落盘，可用 readPhoneFile 读取 savedTo 路径的文件查看全部节点。");
         return result;
     }
 
