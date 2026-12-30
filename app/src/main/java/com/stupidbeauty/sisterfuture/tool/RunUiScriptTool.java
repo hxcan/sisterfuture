@@ -111,7 +111,7 @@ public class RunUiScriptTool implements Tool {
                     .put("description", "selectFile 要选中的文件名"))
                 .put("tag", new JSONObject()
                     .put("type", "string")
-                    .put("description", "dump 步骤的落盘标签")));
+                    .put("description", "dump 步骤的落盘标签"))));
 
             JSONObject parameters = new JSONObject();
             parameters.put("type", "object");
