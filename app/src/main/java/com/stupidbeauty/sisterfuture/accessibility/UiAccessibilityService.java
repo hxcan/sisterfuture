@@ -466,8 +466,8 @@ public class UiAccessibilityService extends AccessibilityService
       {
         return "滚动到可见成功";
       }
+      return "元素不支持滚动（可能已可见或容器不滚动）";
     }
-    finally
     {
       if (info != null)
       {
