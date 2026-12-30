@@ -123,7 +123,6 @@ public class RunUiScriptTool implements Tool {
                 .put("description", "要依次执行的步骤列表")
                 .put("items", stepSchema));
             parameters.put("properties", paramProps);
-            );
             parameters.put("required", new org.json.JSONArray(new String[]{"steps"}));
 
             functionDef.put("parameters", parameters);
