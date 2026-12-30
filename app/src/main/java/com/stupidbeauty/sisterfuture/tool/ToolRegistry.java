@@ -133,6 +133,16 @@ public class ToolRegistry {
         // 对话即设置：自身配置项读写工具（Redmine #979911861134 / #979911949918，父 #979248870642）
         toolManager.registerTool(new ListAppConfigTool(context));
         toolManager.registerTool(new SetAppConfigTool(context));
+
+        // 无障碍套件（T1 #985904850752）—— 8 个通用 UI 自动化工具
+        toolManager.registerTool(new DumpUiHierarchyTool(context));
+        toolManager.registerTool(new FindUiElementTool(context));
+        toolManager.registerTool(new ClickUiElementTool(context));
+        toolManager.registerTool(new InputUiTextTool(context));
+        toolManager.registerTool(new ScrollUiElementTool(context));
+        toolManager.registerTool(new PerformUiActionTool(context));
+        toolManager.registerTool(new RunUiScriptTool(context));
+        toolManager.registerTool(new SelectUiFileTool(context));
         toolManager.registerTool(new MergePdfTool(context));
     }
 }
