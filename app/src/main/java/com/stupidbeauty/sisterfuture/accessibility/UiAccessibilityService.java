@@ -384,9 +384,11 @@ public class UiAccessibilityService extends AccessibilityService
       }
       float x = bounds.centerX();
       float y = bounds.centerY();
+      Path tapPath = new Path();
+      tapPath.moveTo(x, y);
       GestureDescription gesture = new GestureDescription.Builder()
         .addStroke(new GestureDescription.StrokeDescription(
-          new Path().moveTo(x, y), 0, 60))
+          tapPath, 0, 60))
         .build();
       if (dispatchGesture(gesture, null, null))
       {
@@ -458,11 +460,12 @@ public class UiAccessibilityService extends AccessibilityService
     }
     try
     {
-      if (info.performAction(AccessibilityNodeInfo.ACTION_SCROLL_TO_VISIBLE))
+      // ⚠️ AccessibilityNodeInfo 无 ACTION_SCROLL_TO_VISIBLE 常量，
+      //    改为向前滚动以把目标元素带进可视区域。
+      if (info.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))
       {
         return "滚动到可见成功";
       }
-      return "元素不支持滚动到可见";
     }
     finally
     {
@@ -560,17 +563,17 @@ public class UiAccessibilityService extends AccessibilityService
   /**
    * ⭐ 执行全局动作（返回 / Home / 最近任务 / 通知栏）。
    */
-  public boolean performGlobalAction(int actionId)
+  public boolean execGlobalAction(int actionId)
   {
-    return performGlobalAction(actionId, null);
+    return super.performGlobalAction(actionId);
   }
 
   /**
    * 执行全局动作（带完成回调）。
    */
-  public boolean performGlobalAction(int actionId, AccessibilityService.GestureResultCallback callback)
+  public boolean execGlobalAction(int actionId, AccessibilityService.GestureResultCallback callback)
   {
-    return performGlobalAction(actionId, callback, null);
+    return super.performGlobalAction(actionId, callback, null);
   }
 
   /**
