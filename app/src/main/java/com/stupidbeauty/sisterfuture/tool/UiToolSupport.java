@@ -187,7 +187,7 @@ public class UiToolSupport
     /**
      * 构造选择器参数说明（供各工具的 getDefinition 复用）。
      */
-    public static JSONObject selectorProperties()
+    public static JSONObject selectorProperties() throws Exception
     {
         return new JSONObject()
             .put("text", new JSONObject()
