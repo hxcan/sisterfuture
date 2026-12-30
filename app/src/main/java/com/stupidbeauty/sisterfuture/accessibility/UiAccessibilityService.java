@@ -151,16 +151,9 @@ public class UiAccessibilityService extends AccessibilityService
       }
       try
       {
-        UiNode childNode = new UiNode();
-        // 先占位，递归时填充
-        // ⚠️ path 用「父节点下的兄弟下标」(childIndex)，与 findByPath 的 getChild(index) 语义一致。
-        //    不可用 out.size()（全局下标）——两者语义不一致会导致定位到错误节点。
+        // ⚠️ 子节点由递归 collectInto 末尾统一 out.add（先子后父），
+        //    此处不可再占位 add，否则同一节点入列两次，findByPath 兄弟下标错位。
         String childPath = parentPath + "/" + childIndex;
-        out.add(childNode);
-        fillNode(child, childNode);
-        childNode.depth = depth + 1;
-        childNode.path = childPath;
-        childNode.childIndex = childIndex;
         childIndex++;
         collectInto(child, out, depth + 1, childPath);
       }
@@ -375,8 +368,14 @@ public class UiAccessibilityService extends AccessibilityService
     }
     try
     {
+      String finalText = text;
+      if (append)
+      {
+        CharSequence existing = info.getText();
+        finalText = (existing == null ? "" : existing.toString()) + text;
+      }
       Bundle args = new Bundle();
-      args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
+      args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, finalText);
       if (info.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args))
       {
         return "ACTION_SET_TEXT 成功";
@@ -522,10 +521,19 @@ public class UiAccessibilityService extends AccessibilityService
    */
   public boolean tapAt(int x, int y)
   {
+    return tapAt(x, y, 60);
+  }
+
+  /**
+   * ⭐ 在指定坐标执行点击手势（可指定按压时长）。
+   * 某些自定义控件会过滤过短的手势，需要更长的按压时间。
+   */
+  public boolean tapAt(int x, int y, long durationMs)
+  {
     Path path = new Path();
     path.moveTo(x, y);
     GestureDescription gesture = new GestureDescription.Builder()
-      .addStroke(new GestureDescription.StrokeDescription(path, 0, 60))
+      .addStroke(new GestureDescription.StrokeDescription(path, 0, durationMs))
       .build();
     return dispatchGesture(gesture, null, null);
   }
