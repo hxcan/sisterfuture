@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  无障碍套件配置（T1 #985904850752）
+
+  设计要点：
+  - eventTypes 覆盖窗口状态/内容变化/焦点变化等，够用且不过度消耗
+  - flagsReportViewIds 必须开：否则拿不到 resource-id（选择器核心字段之一）
+  - canRetrieveWindowContent 必须开：否则拿不到窗口内容（探针无法工作）
+  - canPerformGestures 开：供坐标点击/滑动降级路径使用
+  - notificationTimeout 调低：加快界面变化响应
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewScrolled|typeViewFocused|typeViewSelected"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows|flagIncludeNotImportantViews"
+    android:canRetrieveWindowContent="true"
+    android:canPerformGestures="true"
+    android:canRequestFilterKeyEvents="false"
+    android:description="@string/accessibility_service_description"
+    android:notificationTimeout="100"
+    android:settingsActivity="com.stupidbeauty.sisterfuture.SisterFutureActivity" />
