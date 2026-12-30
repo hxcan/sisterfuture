@@ -19,4 +19,6 @@
     <string name="session_pinned_description">已置顶</string>
     <!-- #984456397942 取消本次大模型请求 -->
     <string name="cancel_request">取消</string>
+    <!-- #985904850752 无障碍套件：服务说明 -->
+    <string name="accessibility_service_description">允许未来姐姐代替你查看和操作应用界面，用于自动化发布与调试。</string>
 </resources>
