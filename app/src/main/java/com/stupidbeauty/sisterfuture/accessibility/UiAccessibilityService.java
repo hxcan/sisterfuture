@@ -153,14 +153,16 @@ public class UiAccessibilityService extends AccessibilityService
       {
         UiNode childNode = new UiNode();
         // 先占位，递归时填充
-        int currentIndex = out.size();
+        // ⚠️ path 用「父节点下的兄弟下标」(childIndex)，与 findByPath 的 getChild(index) 语义一致。
+        //    不可用 out.size()（全局下标）——两者语义不一致会导致定位到错误节点。
+        String childPath = parentPath + "/" + childIndex;
         out.add(childNode);
         fillNode(child, childNode);
         childNode.depth = depth + 1;
-        childNode.path = parentPath + "/" + currentIndex;
+        childNode.path = childPath;
         childNode.childIndex = childIndex;
         childIndex++;
-        collectInto(child, out, depth + 1, parentPath + "/" + currentIndex);
+        collectInto(child, out, depth + 1, childPath);
       }
       finally
       {
@@ -247,7 +249,7 @@ public class UiAccessibilityService extends AccessibilityService
    * UiNode 是抽象描述（不含系统句柄），执行动作时需据此找回真实节点。
    * path 形如 "0/2/5"，由 collectNodes 生成。
    *
-   * ⚠️ 下标计数必须与 collectInto 的遍历顺序一致（先子后父）。
+   * ⚠️ path 每段是「父节点下的兄弟下标」，与 getChild(index) 语义完全一致。
    *
    * @return 找到的节点（调用方负责 recycle）；找不到返回 null
    */
@@ -277,31 +279,8 @@ public class UiAccessibilityService extends AccessibilityService
         {
           return null;
         }
-        AccessibilityNodeInfo next = null;
-        int childCount = current.getChildCount();
-        int realIndex = 0;
-        for (int c = 0; c < childCount; c++)
-        {
-          AccessibilityNodeInfo child = current.getChild(c);
-          if (child == null)
-          {
-            continue;
-          }
-          try
-          {
-            int consumed = countSubtree(child);
-            if (realIndex == index)
-            {
-              next = AccessibilityNodeInfo.obtain(child);
-              break;
-            }
-            realIndex += consumed;
-          }
-          finally
-          {
-            child.recycle();
-          }
-        }
+        // ⚠️ path 每段是「父节点下的兄弟下标」，与 getChild(index) 语义完全一致。
+        AccessibilityNodeInfo next = current.getChild(index);
         if (next == null)
         {
           return null;
@@ -321,37 +300,6 @@ public class UiAccessibilityService extends AccessibilityService
         root.recycle();
       }
     }
-  }
-
-  /**
-   * 统计某节点在 collectNodes 输出中占用的下标数量（含自身与所有子孙）。
-   * ⚠️ 必须与 collectInto 的「先子后父」写入顺序一致。
-   */
-  private int countSubtree(AccessibilityNodeInfo info)
-  {
-    if (info == null)
-    {
-      return 0;
-    }
-    int count = 1;
-    int childCount = info.getChildCount();
-    for (int i = 0; i < childCount; i++)
-    {
-      AccessibilityNodeInfo child = info.getChild(i);
-      if (child == null)
-      {
-        continue;
-      }
-      try
-      {
-        count += countSubtree(child);
-      }
-      finally
-      {
-        child.recycle();
-      }
-    }
-    return count;
   }
 
   /**
