@@ -108,7 +108,7 @@ public class PerformUiActionTool implements Tool {
             throw new IllegalArgumentException("不支持的动作: " + action);
         }
 
-        boolean ok = service.performGlobalAction(actionId);
+        boolean ok = service.execGlobalAction(actionId);
 
         JSONObject result = new JSONObject();
         result.put("status", ok ? "success" : "failed");
