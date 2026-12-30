@@ -207,7 +207,7 @@ public class RunUiScriptTool implements Tool {
                 }
                 else if ("global".equalsIgnoreCase(action)) {
                     int actionId = mapGlobal(step.optString("globalAction", "back"));
-                    ok = actionId != -1 && service.performGlobalAction(actionId);
+                    ok = actionId != -1 && service.execGlobalAction(actionId);
                     message = ok ? "全局动作成功" : "全局动作失败";
                 }
                 else if ("tap".equalsIgnoreCase(action)) {
