@@ -10,6 +10,7 @@ import android.content.Context;
 import com.stupidbeauty.sisterfuture.manager.ModelAccessPointManager;
 import com.stupidbeauty.sisterfuture.manager.OssManager;
 import com.stupidbeauty.sisterfuture.manager.RequestParamCompatibilityManager;
+import com.stupidbeauty.sisterfuture.manager.ConfigItemManager;
 import com.stupidbeauty.sisterfuture.tool.Tool;
 import com.stupidbeauty.sisterfuture.utils.ContextLengthUtils;
 import com.stupidbeauty.sisterfuture.utils.FileLogger;
@@ -233,7 +234,7 @@ public class TongYiClient
     this.accessPointManager = accessPointManager;
     this.toolManager = toolManager;
     this.networkRequester = new OkHttpNetworkRequester(this.accessPointManager, this.toolManager, this,
-      context == null ? null : new OssManager(context));
+      context == null ? null : new OssManager(context), context);
 
     // === 🔒 #5028 启动队列处理器 ===
     startQueueProcessor();
@@ -465,6 +466,7 @@ public class TongYiClient
     private final ToolManager toolManager;
     private final TongYiClient tongYiClient; // 引用父类，用于访问映射表
     private final OssManager ossManager;
+    private final Context appContext; // #987094556377：用于读取动态超时配置
     private final Set<String> streamOptionsUnsupportedEndpoints =
       ConcurrentHashMap.newKeySet();
     // #919750362575：参数兼容性集中管理（含 thinking / reasoning_split / stream_options / reasoning_effort 等）
@@ -472,7 +474,7 @@ public class TongYiClient
       new RequestParamCompatibilityManager();
 
     public OkHttpNetworkRequester(ModelAccessPointManager accessPointManager, ToolManager toolManager,
-                                  TongYiClient tongYiClient, OssManager ossManager)
+                                  TongYiClient tongYiClient, OssManager ossManager, Context context)
     {
       this.client = new OkHttpClient.Builder()
         .connectTimeout(500, TimeUnit.MILLISECONDS)
@@ -483,6 +485,28 @@ public class TongYiClient
       this.toolManager = toolManager;
       this.tongYiClient = tongYiClient;
       this.ossManager = ossManager;
+      this.appContext = context;
+    }
+
+    /**
+     * #987094556377：获取当前配置的 HTTP 读取超时（秒）。
+     * 优先从 ConfigItemManager 读取用户配置值；若 Context 不可用或读取异常，回落默认 60 秒。
+     */
+    private int getConfiguredReadTimeoutSeconds()
+    {
+      if (appContext != null)
+      {
+        try
+        {
+          ConfigItemManager configManager = ConfigItemManager.getInstance(appContext);
+          return configManager.getInt(ConfigItemManager.KEY_HTTP_READ_TIMEOUT_SECONDS);
+        }
+        catch (Exception e)
+        {
+          FileLogger.w(NETWORK_TAG, "⚠️ 读取超时配置失败，回落默认 60 秒: " + e.getMessage());
+        }
+      }
+      return 60;
     }
 
     @Override
@@ -745,9 +769,16 @@ public class TongYiClient
         + " chars, " + attempt.requestBodyBytes + " bytes");
       FileLogger.d(NETWORK_TAG, "Body preview: " + attempt.requestPreview);
 
+      // #987094556377：动态读取超时配置，每次请求时从 ConfigItemManager 获取最新值
+      int readTimeoutSeconds = getConfiguredReadTimeoutSeconds();
+      OkHttpClient requestClient = client.newBuilder()
+        .readTimeout(readTimeoutSeconds, TimeUnit.SECONDS)
+        .build();
+      FileLogger.d(NETWORK_TAG, "⏱️ [TIMEOUT] readTimeout=" + readTimeoutSeconds + "s (requestId=" + requestId + ")");
+
       try
       {
-        Call call = client.newCall(attempt.request);
+        Call call = requestClient.newCall(attempt.request);
         tongYiClient.recordInFlightCall(call);
         lifecycle.recordAttempt(attempt.requestBodyBytes, modelName);
         call.enqueue(new Callback()
