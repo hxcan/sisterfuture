@@ -24,6 +24,8 @@ public final class ConfigItemManager
 {
   /** 单轮连续工具调用上限（首个配置项，原硬编码 SisterFutureActivity.MAX_TOOL_CALL_HOPS = 8）。 */
   public static final String KEY_MAX_CONSECUTIVE_TOOL_CALLS = "max_consecutive_tool_calls";
+  /** HTTP 读取超时（秒），原硬编码 60 秒（TongYiClient.java OkHttp readTimeout）。 */
+  public static final String KEY_HTTP_READ_TIMEOUT_SECONDS = "http_read_timeout_seconds";
 
   private static final String PREFS_NAME = "sisterfuture_app_config";
 
@@ -56,6 +58,9 @@ public final class ConfigItemManager
     items.put(KEY_MAX_CONSECUTIVE_TOOL_CALLS, new ConfigItem(
       KEY_MAX_CONSECUTIVE_TOOL_CALLS, "int", 8, 1, 100,
       "单轮连续工具调用上限；达到后客户端暂停并提示，用户要求继续后重新计数"));
+    items.put(KEY_HTTP_READ_TIMEOUT_SECONDS, new ConfigItem(
+      KEY_HTTP_READ_TIMEOUT_SECONDS, "int", 60, 10, 600,
+      "HTTP 读取超时（秒）；小模型推理慢时可适当增大，默认 60 秒"));
     REGISTRY = Collections.unmodifiableMap(items);
   }
 
