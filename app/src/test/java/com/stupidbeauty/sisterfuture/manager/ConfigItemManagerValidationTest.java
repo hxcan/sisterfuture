@@ -3,6 +3,7 @@ package com.stupidbeauty.sisterfuture.manager;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
+
 /**
  * ConfigItemManager 纯静态校验逻辑测试（Redmine #979911781122）。
  * 持久化读写依赖 Android SharedPreferences，由真机验收覆盖（父任务 #979248870642）。
@@ -52,9 +53,22 @@ public class ConfigItemManagerValidationTest
     assertTrue(error.contains("未知配置项"));
   }
 
-  @Test public void registryIsReadOnlyAndContainsOnlyFirstBatch()
+  @Test public void registryIsReadOnlyAndContainsExpectedItems()
   {
-    assertEquals(1, ConfigItemManager.getRegistry().size());
+    // 新增 http_read_timeout_seconds 后，注册表包含 2 个配置项
+    assertEquals(2, ConfigItemManager.getRegistry().size());
+    
+    // 验证新增的超时配置项存在且正确
+    ConfigItemManager.ConfigItem timeoutItem =
+      ConfigItemManager.getDefinition(ConfigItemManager.KEY_HTTP_READ_TIMEOUT_SECONDS);
+    assertNotNull(timeoutItem);
+    assertEquals("int", timeoutItem.type);
+    assertEquals(60, timeoutItem.defaultValue);
+    assertEquals(10, timeoutItem.min);
+    assertEquals(600, timeoutItem.max);
+    assertNotNull(timeoutItem.description);
+    assertFalse(timeoutItem.description.isEmpty());
+    
     try
     {
       ConfigItemManager.getRegistry().clear();
