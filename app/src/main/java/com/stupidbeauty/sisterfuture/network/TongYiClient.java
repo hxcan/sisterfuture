@@ -603,13 +603,34 @@ public class TongYiClient
           FileLogger.d(NETWORK_TAG, "🧠 [COMPAT] 当前接入点不支持 Minimax 私有思考控制参数，跳过注入");
         }
 
-        // #987094634729：针对 Ollama qwen3 系列模型，自动关闭 thinking 模式以减少推理耗时
+        // #987094634729：针对配置的模型关键词，自动关闭 thinking 模式以减少推理耗时
         String modelName = accessPointManager.getCurrentModelName();
-        if (modelName != null && modelName.toLowerCase(Locale.ROOT).contains("qwen3")
-            && baseUrl.contains("11434"))
+        if (modelName != null && appContext != null)
         {
-          requestBody.put("think", false);
-          FileLogger.d(NETWORK_TAG, "🧠 [OLLAMA_THINKING] 检测到 Ollama qwen3 模型，自动关闭 thinking 模式 (model=" + modelName + ")");
+          try
+          {
+            ConfigItemManager configManager = ConfigItemManager.getInstance(appContext);
+            String disableThinkingKeywords = configManager.getString(ConfigItemManager.KEY_MODELS_DISABLE_THINKING);
+            if (disableThinkingKeywords != null && !disableThinkingKeywords.isEmpty())
+            {
+              String[] keywords = disableThinkingKeywords.split(",");
+              String modelNameLower = modelName.toLowerCase(Locale.ROOT);
+              for (String keyword : keywords)
+              {
+                String keywordTrimmed = keyword.trim().toLowerCase(Locale.ROOT);
+                if (!keywordTrimmed.isEmpty() && modelNameLower.contains(keywordTrimmed))
+                {
+                  requestBody.put("think", false);
+                  FileLogger.d(NETWORK_TAG, "🧠 [THINKING_DISABLE] 检测到模型匹配关键词，自动关闭 thinking 模式 (model=" + modelName + ", keyword=" + keywordTrimmed + ")");
+                  break;
+                }
+              }
+            }
+          }
+          catch (Exception e)
+          {
+            FileLogger.w(NETWORK_TAG, "⚠️ 读取 thinking 关闭配置失败，跳过: " + e.getMessage());
+          }
         }
 
         boolean hasFunctionTools = false;
