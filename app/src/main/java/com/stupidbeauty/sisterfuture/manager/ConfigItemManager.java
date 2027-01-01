@@ -27,10 +27,12 @@ public final class ConfigItemManager
   public static final String KEY_MAX_CONSECUTIVE_TOOL_CALLS = "max_consecutive_tool_calls";
   /** HTTP 读取超时（秒），原硬编码 60 秒（TongYiClient.java OkHttp readTimeout）。 *\/
   public static final String KEY_HTTP_READ_TIMEOUT_SECONDS = "http_read_timeout_seconds";
+  /** #987094634729：是否启用思考模式（默认 true = 启用）。禁用时会对支持的模型注入关闭思考的参数。 *\/
+  public static final String KEY_THINKING_ENABLED = "thinking_enabled";
 
   private static final String PREFS_NAME = "sisterfuture_app_config";
 
-  /** 配置项定义（当前仅 int 类型，后续新增类型时在此扩展）。 *\/
+  /** 配置项定义（支持 int 和 boolean 类型）。 *\/
   public static final class ConfigItem
   {
     public final String key;
@@ -38,6 +40,7 @@ public final class ConfigItemManager
     public final int defaultValue;
     public final int min;
     public final int max;
+    public final boolean defaultBooleanValue;
     public final String description;
 
     ConfigItem(String key, String type, int defaultValue, int min, int max, String description)
@@ -47,6 +50,18 @@ public final class ConfigItemManager
       this.defaultValue = defaultValue;
       this.min = min;
       this.max = max;
+      this.defaultBooleanValue = true;
+      this.description = description;
+    }
+
+    ConfigItem(String key, String type, boolean defaultBooleanValue, String description)
+    {
+      this.key = key;
+      this.type = type;
+      this.defaultValue = 0;
+      this.min = 0;
+      this.max = 0;
+      this.defaultBooleanValue = defaultBooleanValue;
       this.description = description;
     }
   }
@@ -62,6 +77,10 @@ public final class ConfigItemManager
     items.put(KEY_HTTP_READ_TIMEOUT_SECONDS, new ConfigItem(
       KEY_HTTP_READ_TIMEOUT_SECONDS, "int", 60, 10, 600,
       "HTTP 读取超时（秒）；小模型推理慢时可适当增大，默认 60 秒"));
+    // #987094634729：是否启用思考模式
+    items.put(KEY_THINKING_ENABLED, new ConfigItem(
+      KEY_THINKING_ENABLED, "boolean", true,
+      "是否启用思考模式；禁用时会对支持的模型（如 Ollama qwen3、Minimax 等）注入关闭思考的参数以减少推理耗时"));
     REGISTRY = Collections.unmodifiableMap(items);
   }
 
@@ -145,6 +164,36 @@ public final class ConfigItemManager
     prefs.edit().putInt(key, value).apply();
   }
 
+  /** #987094634729：读取 boolean 类型配置项；未设置时回落注册默认值。 *\/
+  public boolean getBoolean(String key)
+  {
+    ConfigItem item = getDefinition(key);
+    if (item == null)
+    {
+      throw new IllegalArgumentException("未知配置项：" + key);
+    }
+    if (!"boolean".equals(item.type))
+    {
+      throw new IllegalArgumentException("配置项 " + key + " 不是 boolean 类型，实际类型：" + item.type);
+    }
+    return prefs.getBoolean(key, item.defaultBooleanValue);
+  }
+
+  /** #987094634729：写入 boolean 类型配置项，持久化并即时生效。 *\/
+  public void setBoolean(String key, boolean value)
+  {
+    ConfigItem item = getDefinition(key);
+    if (item == null)
+    {
+      throw new IllegalArgumentException("未知配置项：" + key);
+    }
+    if (!"boolean".equals(item.type))
+    {
+      throw new IllegalArgumentException("配置项 " + key + " 不是 boolean 类型");
+    }
+    prefs.edit().putBoolean(key, value).apply();
+  }
+
   /** 恢复默认（移除用户覆盖值）。 *\/
   public void reset(String key)
   {
@@ -173,11 +222,19 @@ public final class ConfigItemManager
         JSONObject json = new JSONObject();
         json.put("key", item.key);
         json.put("type", item.type);
-        json.put("default_value", item.defaultValue);
-        json.put("min", item.min);
-        json.put("max", item.max);
+        if ("boolean".equals(item.type))
+        {
+          json.put("default_value", item.defaultBooleanValue);
+          json.put("current_value", getBoolean(item.key));
+        }
+        else
+        {
+          json.put("default_value", item.defaultValue);
+          json.put("min", item.min);
+          json.put("max", item.max);
+          json.put("current_value", getInt(item.key));
+        }
         json.put("description", item.description);
-        json.put("current_value", getInt(item.key));
         json.put("modified", isModified(item.key));
         array.put(json);
       }
