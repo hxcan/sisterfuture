@@ -10,7 +10,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 请求参数兼容性管理器（#919750362575 / #920293879609）
+ * 请求参数兼容性管理器（#919750362575 / #920293879609 / #987094634729）
  *
  * 集中处理不同模型服务在请求体参数上的差异：
  *  - 哪些私有参数（目前为 Minimax 的 enable_thinking / thinking / reasoning_split）
@@ -20,6 +20,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *    是否需要客户端主动注入 reasoning_effort="low" 以避开服务端默认
  *    "none" 与 function tools 互斥的 400（#920293879609 评论 #83 决策）；
  *  - 与 stream_options 的兼容回退策略完全对称，复用同一套"已知不支持的接入点"记忆机制。
+ *  - #987094634729：大开关控制思考模式，针对不同模型注入关闭思考的参数。
  *
  * 设计目标：保持对 TongYiClient 的最小侵入，让网络层只问"我该塞这些参数吗？
  *           我需要做回退吗？"，不重复写判定逻辑。
@@ -43,6 +44,11 @@ public class RequestParamCompatibilityManager
     private static final String PARAM_REASONING_EFFORT = "reasoning_effort";
 
     /**
+     * #987094634729：Ollama qwen3 系列模型的思考控制参数。
+     */
+    private static final String PARAM_THINK = "think";
+
+    /**
      * 已知不支持 Minimax 私有思考控制参数的接入点（按 baseUrl+endpoint 作 key）。
      * 一旦服务端返回 4xx 并指明 enable_thinking / thinking / reasoning_split 是 unknown parameter，
      * 后续请求将跳过这些参数，避免反复重试失败。
@@ -62,6 +68,20 @@ public class RequestParamCompatibilityManager
         INJECT_LOW,
         /** 主动剥离：客户端移除 body 中已有 reasoning_effort（gpt-5 + tools 互斥时使用） */
         STRIP
+    }
+
+    /**
+     * #987094634729：模型思考控制类型枚举。
+     * 用于标识不同模型系列的思考控制参数差异。
+     */
+    public enum ThinkingControlType
+    {
+        /** 不支持关闭思考 */
+        NONE,
+        /** Minimax 系列：enable_thinking=false, thinking.type=disabled 等 */
+        MINIMAX,
+        /** Ollama qwen3 系列：think=false */
+        OLLAMA_QWEN3
     }
 
     /**
@@ -287,6 +307,75 @@ public class RequestParamCompatibilityManager
                 }
                 break;
             case KEEP_AS_IS:
+            default:
+                // no-op
+                break;
+        }
+    }
+
+    /**
+     * #987094634729：根据模型类型判断是否需要关闭思考模式。
+     * 安全控制：只针对已知支持的模型类型返回对应的 ThinkingControlType。
+     *
+     * @param accessPoint 当前接入点
+     * @return 思考控制类型，NONE 表示不支持关闭
+     */
+    public ThinkingControlType getThinkingControlType(ModelAccessPoint accessPoint)
+    {
+        if (accessPoint == null)
+        {
+            return ThinkingControlType.NONE;
+        }
+
+        String baseUrl = safe(accessPoint.getBaseUrl()).toLowerCase(Locale.ROOT);
+        String modelName = safe(accessPoint.getModelName()).toLowerCase(Locale.ROOT);
+        String name = safe(accessPoint.getName()).toLowerCase(Locale.ROOT);
+
+        // Minimax 系列
+        if (baseUrl.contains("minimaxi.com") || baseUrl.contains("minimax.com")
+            || modelName.contains("minimax") || name.contains("minimax"))
+        {
+            return ThinkingControlType.MINIMAX;
+        }
+
+        // Ollama qwen3 系列：模型名包含 qwen3
+        // 注意：不检测端口，因为 Ollama 可以运行在任何端口
+        if (modelName.contains("qwen3"))
+        {
+            return ThinkingControlType.OLLAMA_QWEN3;
+        }
+
+        return ThinkingControlType.NONE;
+    }
+
+    /**
+     * #987094634729：根据模型类型注入关闭思考的参数。
+     * 针对不同模型系列使用不同的参数格式。
+     *
+     * @param requestBody 请求体
+     * @param controlType 思考控制类型
+     */
+    public void injectDisableThinkingParams(JSONObject requestBody, ThinkingControlType controlType) throws JSONException
+    {
+        if (controlType == null || controlType == ThinkingControlType.NONE)
+        {
+            return;
+        }
+
+        switch (controlType)
+        {
+            case MINIMAX:
+                // Minimax 已经有专门的方法，这里复用
+                injectMinimaxThinkingParams(requestBody);
+                break;
+
+            case OLLAMA_QWEN3:
+                // Ollama qwen3 系列：think=false
+                requestBody.put(PARAM_THINK, false);
+                FileLogger.d(TAG, "🧠 [THINKING_DISABLE] 已为 Ollama qwen3 模型注入 think=false");
+                break;
+
+            case NONE:
             default:
                 // no-op
                 break;
