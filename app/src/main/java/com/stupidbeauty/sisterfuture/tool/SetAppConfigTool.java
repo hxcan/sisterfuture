@@ -7,6 +7,7 @@ import com.stupidbeauty.sisterfuture.manager.ConfigItemManager;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+
 /**
  * 写入自身配置项工具（Redmine #979911949918，父任务 #979248870642「对话即设置」）。
  *
@@ -49,10 +50,8 @@ public class SetAppConfigTool implements Tool
             .put("type", "string")
             .put("description", "配置项 key，如 max_consecutive_tool_calls"))
           .put("value", new JSONObject()
-            .put("type", "integer")
-            .put("description", "新值（当前配置项均为 int 类型），须在注册范围内")
-            .put("minimum", 1)
-            .put("maximum", 100))
+            .put("type", new JSONArray().put("integer").put("boolean"))
+            .put("description", "新值，类型须与配置项一致（int 项传整数，boolean 项传 true/false），合法范围以 listAppConfig 为准"))
           .put("reset", new JSONObject()
             .put("type", "boolean")
             .put("description", "可选：true 时恢复默认值，忽略 value。默认 false。")))
@@ -106,7 +105,7 @@ public class SetAppConfigTool implements Tool
     }
 
     ConfigItemManager manager = ConfigItemManager.getInstance(context);
-    int oldValue = manager.getInt(key);
+    boolean isBooleanItem = "boolean".equals(item.type);
     boolean reset = arguments.optBoolean("reset", false);
 
     if (reset)
@@ -114,8 +113,16 @@ public class SetAppConfigTool implements Tool
       manager.reset(key);
       result.put("status", "success");
       result.put("key", key);
-      result.put("old_value", oldValue);
-      result.put("new_value", item.defaultValue);
+      if (isBooleanItem)
+      {
+        result.put("old_value", manager.getBoolean(key));
+        result.put("new_value", item.defaultBooleanValue);
+      }
+      else
+      {
+        result.put("old_value", manager.getInt(key));
+        result.put("new_value", item.defaultValue);
+      }
       result.put("reset_to_default", true);
       return result;
     }
@@ -123,9 +130,39 @@ public class SetAppConfigTool implements Tool
     if (!arguments.has("value") || arguments.isNull("value"))
     {
       result.put("status", "error");
-      result.put("error", "缺少必需参数 value（或传 reset=true 恢复默认值 " + item.defaultValue + "）");
+      String hint = isBooleanItem
+        ? "（或传 reset=true 恢复默认值 " + item.defaultBooleanValue + "）"
+        : "（或传 reset=true 恢复默认值 " + item.defaultValue + "）";
+      result.put("error", "缺少必需参数 value" + hint);
       return result;
     }
+
+    // #987094634729：boolean 配置项走 setBoolean 路径
+    if (isBooleanItem)
+    {
+      boolean value;
+      try
+      {
+        value = arguments.getBoolean("value");
+      }
+      catch (Exception e)
+      {
+        result.put("status", "error");
+        result.put("error", "配置项 " + key + " 要求 boolean 类型的 value（true/false）");
+        return result;
+      }
+
+      boolean oldValue = manager.getBoolean(key);
+      manager.setBoolean(key, value);
+      result.put("status", "success");
+      result.put("key", key);
+      result.put("old_value", oldValue);
+      result.put("new_value", value);
+      result.put("reset_to_default", false);
+      return result;
+    }
+
+    int oldValue = manager.getInt(key);
 
     int value;
     try
