@@ -603,36 +603,6 @@ public class TongYiClient
           FileLogger.d(NETWORK_TAG, "🧠 [COMPAT] 当前接入点不支持 Minimax 私有思考控制参数，跳过注入");
         }
 
-        // #987094634729：针对配置的模型关键词，自动关闭 thinking 模式以减少推理耗时
-        String modelName = accessPointManager.getCurrentModelName();
-        if (modelName != null && appContext != null)
-        {
-          try
-          {
-            ConfigItemManager configManager = ConfigItemManager.getInstance(appContext);
-            String disableThinkingKeywords = configManager.getString(ConfigItemManager.KEY_MODELS_DISABLE_THINKING);
-            if (disableThinkingKeywords != null && !disableThinkingKeywords.isEmpty())
-            {
-              String[] keywords = disableThinkingKeywords.split(",");
-              String modelNameLower = modelName.toLowerCase(Locale.ROOT);
-              for (String keyword : keywords)
-              {
-                String keywordTrimmed = keyword.trim().toLowerCase(Locale.ROOT);
-                if (!keywordTrimmed.isEmpty() && modelNameLower.contains(keywordTrimmed))
-                {
-                  requestBody.put("think", false);
-                  FileLogger.d(NETWORK_TAG, "🧠 [THINKING_DISABLE] 检测到模型匹配关键词，自动关闭 thinking 模式 (model=" + modelName + ", keyword=" + keywordTrimmed + ")");
-                  break;
-                }
-              }
-            }
-          }
-          catch (Exception e)
-          {
-            FileLogger.w(NETWORK_TAG, "⚠️ 读取 thinking 关闭配置失败，跳过: " + e.getMessage());
-          }
-        }
-
         boolean hasFunctionTools = false;
         if (includeTools)
         {
