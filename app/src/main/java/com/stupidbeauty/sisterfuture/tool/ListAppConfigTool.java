@@ -7,6 +7,7 @@ import com.stupidbeauty.sisterfuture.manager.ConfigItemManager;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+
 /**
  * 读取自身配置项工具（Redmine #979911861134，父任务 #979248870642「对话即设置」）。
  *
@@ -97,11 +98,20 @@ public class ListAppConfigTool implements Tool
     JSONObject single = new JSONObject();
     single.put("key", item.key);
     single.put("type", item.type);
-    single.put("default_value", item.defaultValue);
-    single.put("min", item.min);
-    single.put("max", item.max);
+    // #987094634729：按类型分派读取（boolean 走 getBoolean，int 走原路径）
+    if ("boolean".equals(item.type))
+    {
+      single.put("default_value", item.defaultBooleanValue);
+      single.put("current_value", manager.getBoolean(item.key));
+    }
+    else
+    {
+      single.put("default_value", item.defaultValue);
+      single.put("min", item.min);
+      single.put("max", item.max);
+      single.put("current_value", manager.getInt(item.key));
+    }
     single.put("description", item.description);
-    single.put("current_value", manager.getInt(item.key));
     single.put("modified", manager.isModified(item.key));
 
     result.put("status", "success");
