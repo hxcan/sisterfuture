@@ -110,19 +110,23 @@ public class SetAppConfigTool implements Tool
 
     if (reset)
     {
-      manager.reset(key);
-      result.put("status", "success");
-      result.put("key", key);
+      // #987094634729：先读旧值再 reset，避免旧值误报为默认值
       if (isBooleanItem)
       {
-        result.put("old_value", manager.getBoolean(key));
+        boolean oldValue = manager.getBoolean(key);
+        manager.reset(key);
+        result.put("old_value", oldValue);
         result.put("new_value", item.defaultBooleanValue);
       }
       else
       {
-        result.put("old_value", manager.getInt(key));
+        int oldValue = manager.getInt(key);
+        manager.reset(key);
+        result.put("old_value", oldValue);
         result.put("new_value", item.defaultValue);
       }
+      result.put("status", "success");
+      result.put("key", key);
       result.put("reset_to_default", true);
       return result;
     }
