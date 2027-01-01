@@ -27,12 +27,10 @@ public final class ConfigItemManager
   public static final String KEY_MAX_CONSECUTIVE_TOOL_CALLS = "max_consecutive_tool_calls";
   /** HTTP 读取超时（秒），原硬编码 60 秒（TongYiClient.java OkHttp readTimeout）。 *\/
   public static final String KEY_HTTP_READ_TIMEOUT_SECONDS = "http_read_timeout_seconds";
-  /** #987094634729：需要关闭 thinking 模式的模型关键词列表（逗号分隔）。 *\/
-  public static final String KEY_MODELS_DISABLE_THINKING = "models_disable_thinking";
 
   private static final String PREFS_NAME = "sisterfuture_app_config";
 
-  /** 配置项定义（支持 int 和 string 类型）。 *\/
+  /** 配置项定义（当前仅 int 类型，后续新增类型时在此扩展）。 *\/
   public static final class ConfigItem
   {
     public final String key;
@@ -40,7 +38,6 @@ public final class ConfigItemManager
     public final int defaultValue;
     public final int min;
     public final int max;
-    public final String defaultStringValue;
     public final String description;
 
     ConfigItem(String key, String type, int defaultValue, int min, int max, String description)
@@ -50,18 +47,6 @@ public final class ConfigItemManager
       this.defaultValue = defaultValue;
       this.min = min;
       this.max = max;
-      this.defaultStringValue = null;
-      this.description = description;
-    }
-
-    ConfigItem(String key, String type, String defaultStringValue, String description)
-    {
-      this.key = key;
-      this.type = type;
-      this.defaultValue = 0;
-      this.min = 0;
-      this.max = 0;
-      this.defaultStringValue = defaultStringValue;
       this.description = description;
     }
   }
@@ -77,10 +62,6 @@ public final class ConfigItemManager
     items.put(KEY_HTTP_READ_TIMEOUT_SECONDS, new ConfigItem(
       KEY_HTTP_READ_TIMEOUT_SECONDS, "int", 60, 10, 600,
       "HTTP 读取超时（秒）；小模型推理慢时可适当增大，默认 60 秒"));
-    // #987094634729：需要关闭 thinking 模式的模型关键词列表
-    items.put(KEY_MODELS_DISABLE_THINKING, new ConfigItem(
-      KEY_MODELS_DISABLE_THINKING, "string", "qwen3",
-      "需要关闭 thinking 模式的模型关键词列表（逗号分隔）；模型名包含任一关键词时自动添加 think=false 参数"));
     REGISTRY = Collections.unmodifiableMap(items);
   }
 
@@ -164,40 +145,6 @@ public final class ConfigItemManager
     prefs.edit().putInt(key, value).apply();
   }
 
-  /** #987094634729：读取 string 类型配置项；未设置时回落注册默认值。 *\/
-  public String getString(String key)
-  {
-    ConfigItem item = getDefinition(key);
-    if (item == null)
-    {
-      throw new IllegalArgumentException("未知配置项：" + key);
-    }
-    if (!"string".equals(item.type))
-    {
-      throw new IllegalArgumentException("配置项 " + key + " 不是 string 类型，实际类型：" + item.type);
-    }
-    return prefs.getString(key, item.defaultStringValue);
-  }
-
-  /** #987094634729：写入 string 类型配置项，持久化并即时生效。 *\/
-  public void setString(String key, String value)
-  {
-    ConfigItem item = getDefinition(key);
-    if (item == null)
-    {
-      throw new IllegalArgumentException("未知配置项：" + key);
-    }
-    if (!"string".equals(item.type))
-    {
-      throw new IllegalArgumentException("配置项 " + key + " 不是 string 类型");
-    }
-    if (value == null)
-    {
-      value = "";
-    }
-    prefs.edit().putString(key, value).apply();
-  }
-
   /** 恢复默认（移除用户覆盖值）。 *\/
   public void reset(String key)
   {
@@ -226,19 +173,11 @@ public final class ConfigItemManager
         JSONObject json = new JSONObject();
         json.put("key", item.key);
         json.put("type", item.type);
-        if ("string".equals(item.type))
-        {
-          json.put("default_value", item.defaultStringValue);
-          json.put("current_value", getString(item.key));
-        }
-        else
-        {
-          json.put("default_value", item.defaultValue);
-          json.put("min", item.min);
-          json.put("max", item.max);
-          json.put("current_value", getInt(item.key));
-        }
+        json.put("default_value", item.defaultValue);
+        json.put("min", item.min);
+        json.put("max", item.max);
         json.put("description", item.description);
+        json.put("current_value", getInt(item.key));
         json.put("modified", isModified(item.key));
         array.put(json);
       }
