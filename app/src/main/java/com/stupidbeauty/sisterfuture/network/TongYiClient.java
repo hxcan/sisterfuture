@@ -603,6 +603,15 @@ public class TongYiClient
           FileLogger.d(NETWORK_TAG, "🧠 [COMPAT] 当前接入点不支持 Minimax 私有思考控制参数，跳过注入");
         }
 
+        // #987094634729：针对 Ollama qwen3 系列模型，自动关闭 thinking 模式以减少推理耗时
+        String modelName = accessPointManager.getCurrentModelName();
+        if (modelName != null && modelName.toLowerCase(Locale.ROOT).contains("qwen3")
+            && baseUrl.contains("11434"))
+        {
+          requestBody.put("think", false);
+          FileLogger.d(NETWORK_TAG, "🧠 [OLLAMA_THINKING] 检测到 Ollama qwen3 模型，自动关闭 thinking 模式 (model=" + modelName + ")");
+        }
+
         boolean hasFunctionTools = false;
         if (includeTools)
         {
