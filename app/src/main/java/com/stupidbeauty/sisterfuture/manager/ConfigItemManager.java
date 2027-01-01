@@ -10,29 +10,28 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-
-/**
+/*
  * 配置项管理器（Redmine #979911781122，父任务 #979248870642）。
  *
- * 统一的自身配置项注册表：key \/ 类型 \/ 默认值 \/ 取值范围 \/ 中文说明。
+ * 统一的自身配置项注册表：key / 类型 / 默认值 / 取值范围 / 中文说明。
  * 持久化使用 SharedPreferences；消费点每次读取本管理器，写入后即时生效。
  * 未配置时回落注册默认值，保证与原有硬编码行为零回归。
  *
- * ⚠️ 本注册表不收凭据类配置（凭据仍走工具备注体系）。
- * ⚠️ 纯逻辑层，不含任何 UI；读写工具由子任务 #979911861134 \/ #979911949918 承载。
- *\/
+ * 本注册表不收凭据类配置（凭据仍走工具备注体系）。
+ * 纯逻辑层，不含任何 UI；读写工具由子任务 #979911861134 / #979911949918 承载。
+ */
 public final class ConfigItemManager
 {
-  /** 单轮连续工具调用上限（首个配置项，原硬编码 SisterFutureActivity.MAX_TOOL_CALL_HOPS = 8）。 *\/
+  // 单轮连续工具调用上限（首个配置项，原硬编码 SisterFutureActivity.MAX_TOOL_CALL_HOPS = 8）。
   public static final String KEY_MAX_CONSECUTIVE_TOOL_CALLS = "max_consecutive_tool_calls";
-  /** HTTP 读取超时（秒），原硬编码 60 秒（TongYiClient.java OkHttp readTimeout）。 *\/
+  // HTTP 读取超时（秒），原硬编码 60 秒（TongYiClient.java OkHttp readTimeout）。
   public static final String KEY_HTTP_READ_TIMEOUT_SECONDS = "http_read_timeout_seconds";
-  /** #987094634729：是否启用思考模式（默认 true = 启用）。禁用时会对支持的模型注入关闭思考的参数。 *\/
+  // #987094634729：是否启用思考模式（默认 true = 启用）。禁用时会对支持的模型注入关闭思考的参数。
   public static final String KEY_THINKING_ENABLED = "thinking_enabled";
 
   private static final String PREFS_NAME = "sisterfuture_app_config";
 
-  /** 配置项定义（支持 int 和 boolean 类型）。 *\/
+  // 配置项定义（支持 int 和 boolean 类型）。
   public static final class ConfigItem
   {
     public final String key;
@@ -108,22 +107,22 @@ public final class ConfigItemManager
     return instance;
   }
 
-  /** 查询配置项定义；未知 key 返回 null。 *\/
+  // 查询配置项定义；未知 key 返回 null。
   public static ConfigItem getDefinition(String key)
   {
     return key == null ? null : REGISTRY.get(key);
   }
 
-  /** 全部已注册配置项（只读）。 *\/
+  // 全部已注册配置项（只读）。
   public static Map<String, ConfigItem> getRegistry()
   {
     return REGISTRY;
   }
 
-  /**
+  /*
    * 校验 int 写入（纯静态逻辑，便于单元测试）。
    * @return null 表示合法；否则返回可读错误信息。
-   *\/
+   */
   public static String validateInt(String key, int value)
   {
     ConfigItem item = getDefinition(key);
@@ -142,7 +141,7 @@ public final class ConfigItemManager
     return null;
   }
 
-  /** 读取当前值；未设置时回落注册默认值。 *\/
+  // 读取当前值；未设置时回落注册默认值。
   public int getInt(String key)
   {
     ConfigItem item = getDefinition(key);
@@ -153,7 +152,7 @@ public final class ConfigItemManager
     return prefs.getInt(key, item.defaultValue);
   }
 
-  /** 校验后写入，持久化并即时生效。校验失败抛 IllegalArgumentException，附可读原因。 *\/
+  // 校验后写入，持久化并即时生效。校验失败抛 IllegalArgumentException，附可读原因。
   public void setInt(String key, int value)
   {
     String error = validateInt(key, value);
@@ -164,7 +163,7 @@ public final class ConfigItemManager
     prefs.edit().putInt(key, value).apply();
   }
 
-  /** #987094634729：读取 boolean 类型配置项；未设置时回落注册默认值。 *\/
+  // #987094634729：读取 boolean 类型配置项；未设置时回落注册默认值。
   public boolean getBoolean(String key)
   {
     ConfigItem item = getDefinition(key);
@@ -179,7 +178,7 @@ public final class ConfigItemManager
     return prefs.getBoolean(key, item.defaultBooleanValue);
   }
 
-  /** #987094634729：写入 boolean 类型配置项，持久化并即时生效。 *\/
+  // #987094634729：写入 boolean 类型配置项，持久化并即时生效。
   public void setBoolean(String key, boolean value)
   {
     ConfigItem item = getDefinition(key);
@@ -194,7 +193,7 @@ public final class ConfigItemManager
     prefs.edit().putBoolean(key, value).apply();
   }
 
-  /** 恢复默认（移除用户覆盖值）。 *\/
+  // 恢复默认（移除用户覆盖值）。
   public void reset(String key)
   {
     ConfigItem item = getDefinition(key);
@@ -205,13 +204,13 @@ public final class ConfigItemManager
     prefs.edit().remove(key).apply();
   }
 
-  /** 是否已被用户修改过。 *\/
+  // 是否已被用户修改过。
   public boolean isModified(String key)
   {
     return prefs.contains(key);
   }
 
-  /** 导出全部配置项描述（供读取工具 listAppConfig 使用，子任务 #979911861134）。 *\/
+  // 导出全部配置项描述（供读取工具 listAppConfig 使用，子任务 #979911861134）。
   public JSONArray describeAll()
   {
     JSONArray array = new JSONArray();
