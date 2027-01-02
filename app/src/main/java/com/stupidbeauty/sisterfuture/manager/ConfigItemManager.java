@@ -26,7 +26,7 @@ public final class ConfigItemManager
   public static final String KEY_MAX_CONSECUTIVE_TOOL_CALLS = "max_consecutive_tool_calls";
   // HTTP 读取超时（秒），原硬编码 60 秒（TongYiClient.java OkHttp readTimeout）。
   public static final String KEY_HTTP_READ_TIMEOUT_SECONDS = "http_read_timeout_seconds";
-  // #987094634729：是否启用思考模式（默认 true = 启用）。禁用时会对支持的模型注入关闭思考的参数。
+  // #987094634729：是否启用思考模式（默认 false = 关闭，减少小模型推理耗时）。禁用时会对支持的模型注入关闭思考的参数。
   public static final String KEY_THINKING_ENABLED = "thinking_enabled";
 
   private static final String PREFS_NAME = "sisterfuture_app_config";
@@ -78,8 +78,8 @@ public final class ConfigItemManager
       "HTTP 读取超时（秒）；小模型推理慢时可适当增大，默认 60 秒"));
     // #987094634729：是否启用思考模式
     items.put(KEY_THINKING_ENABLED, new ConfigItem(
-      KEY_THINKING_ENABLED, "boolean", true,
-      "是否启用思考模式；禁用时会对支持的模型（如 Ollama qwen3、Minimax 等）注入关闭思考的参数以减少推理耗时"));
+      KEY_THINKING_ENABLED, "boolean", false,
+      "是否启用思考模式（默认关闭，减少小模型推理耗时）；启用后不再注入关闭思考参数"));
     REGISTRY = Collections.unmodifiableMap(items);
   }
 
