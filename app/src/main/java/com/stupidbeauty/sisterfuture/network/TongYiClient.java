@@ -634,7 +634,7 @@ public class TongYiClient
             paramCompat.getThinkingControlType(currentAccessPoint);
           if (controlType == RequestParamCompatibilityManager.ThinkingControlType.OLLAMA_QWEN3)
           {
-            paramCompat.injectDisableThinkingParams(requestBody, controlType);
+            paramCompat.injectDisableThinkingParams(requestBody, controlType, endpoint);
           }
           else
           {

@@ -349,13 +349,16 @@ public class RequestParamCompatibilityManager
     }
 
     /**
-     * #987094634729：根据模型类型注入关闭思考的参数。
-     * 针对不同模型系列使用不同的参数格式。
+     * #987094634729：根据模型类型和协议类型注入关闭思考的参数。
+     * 针对不同模型系列和协议使用不同的参数格式：
+     * - Ollama 原生 API (/api/chat)：think=false
+     * - OpenAI 兼容协议 (/v1/chat/completions)：reasoning_effort="none"
      *
      * @param requestBody 请求体
      * @param controlType 思考控制类型
+     * @param endpoint API 端点路径（如 /api/chat 或 /v1/chat/completions）
      */
-    public void injectDisableThinkingParams(JSONObject requestBody, ThinkingControlType controlType) throws JSONException
+    public void injectDisableThinkingParams(JSONObject requestBody, ThinkingControlType controlType, String endpoint) throws JSONException
     {
         if (controlType == null || controlType == ThinkingControlType.NONE)
         {
@@ -370,9 +373,27 @@ public class RequestParamCompatibilityManager
                 break;
 
             case OLLAMA_QWEN3:
-                // Ollama qwen3 系列：think=false
-                requestBody.put(PARAM_THINK, false);
-                FileLogger.d(TAG, "🧠 [THINKING_DISABLE] 已为 Ollama qwen3 模型注入 think=false");
+                // 根据协议类型注入不同参数
+                String endpointLower = safe(endpoint).toLowerCase(Locale.ROOT);
+                if (endpointLower.contains("/api/chat"))
+                {
+                    // Ollama 原生 API：think=false
+                    requestBody.put(PARAM_THINK, false);
+                    FileLogger.d(TAG, "🧠 [THINKING_DISABLE] 已为 Ollama qwen3 模型注入 think=false (原生API)");
+                }
+                else if (endpointLower.contains("/chat/completions"))
+                {
+                    // OpenAI 兼容协议：reasoning_effort="none"
+                    requestBody.put(PARAM_REASONING_EFFORT, "none");
+                    FileLogger.d(TAG, "🧠 [THINKING_DISABLE] 已为 Ollama qwen3 模型注入 reasoning_effort=\"none\" (OpenAI兼容)");
+                }
+                else
+                {
+                    // 未知协议，尝试两种都注入（保守策略）
+                    requestBody.put(PARAM_THINK, false);
+                    requestBody.put(PARAM_REASONING_EFFORT, "none");
+                    FileLogger.d(TAG, "🧠 [THINKING_DISABLE] 已为 Ollama qwen3 模型注入 think=false + reasoning_effort=\"none\" (未知协议)");
+                }
                 break;
 
             case NONE:
