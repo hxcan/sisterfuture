@@ -510,8 +510,8 @@ public class TongYiClient
     }
 
     /**
-     * #987094634729：读取思考模式大开关。默认 true（启用思考），与原有行为零回归。
-     * 若 Context 不可用或读取异常，回落默认启用。
+     * #987094634729：读取思考模式大开关。默认 false（关闭思考），减少小模型推理耗时。
+     * 若 Context 不可用或读取异常，回落默认关闭。
      */
     private boolean getThinkingEnabled()
     {
@@ -524,10 +524,10 @@ public class TongYiClient
         }
         catch (Exception e)
         {
-          FileLogger.w(NETWORK_TAG, "⚠️ 读取思考开关配置失败，回落默认启用: " + e.getMessage());
+          FileLogger.w(NETWORK_TAG, "⚠️ 读取思考开关配置失败，回落默认关闭: " + e.getMessage());
         }
       }
-      return true;
+      return false;
     }
 
     @Override
