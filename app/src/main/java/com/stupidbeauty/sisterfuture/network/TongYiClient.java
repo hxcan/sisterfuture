@@ -641,7 +641,6 @@ public class TongYiClient
             FileLogger.d(NETWORK_TAG, "🧠 [THINKING_SWITCH] 思考已禁用，当前模型类型无需额外注入关闭参数 (type=" + controlType + ")");
           }
         }
-        }
 
         boolean hasFunctionTools = false;
         if (includeTools)
