@@ -55,8 +55,8 @@ public class ConfigItemManagerValidationTest
 
   @Test public void registryIsReadOnlyAndContainsExpectedItems()
   {
-    // 新增 http_read_timeout_seconds 后，注册表包含 2 个配置项
-    assertEquals(2, ConfigItemManager.getRegistry().size());
+    // 新增 http_read_timeout_seconds 与 thinking_enabled 后，注册表包含 3 个配置项
+    assertEquals(3, ConfigItemManager.getRegistry().size());
     
     // 验证新增的超时配置项存在且正确
     ConfigItemManager.ConfigItem timeoutItem =
@@ -68,6 +68,15 @@ public class ConfigItemManagerValidationTest
     assertEquals(600, timeoutItem.max);
     assertNotNull(timeoutItem.description);
     assertFalse(timeoutItem.description.isEmpty());
+
+    // #987094634729：验证思考开关配置项存在且正确（默认启用思考，零回归）
+    ConfigItemManager.ConfigItem thinkingItem =
+      ConfigItemManager.getDefinition(ConfigItemManager.KEY_THINKING_ENABLED);
+    assertNotNull(thinkingItem);
+    assertEquals("boolean", thinkingItem.type);
+    assertTrue(thinkingItem.defaultBooleanValue);
+    assertNotNull(thinkingItem.description);
+    assertFalse(thinkingItem.description.isEmpty());
     
     try
     {

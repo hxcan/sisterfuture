@@ -509,6 +509,27 @@ public class TongYiClient
       return 60;
     }
 
+    /**
+     * #987094634729：读取思考模式大开关。默认 true（启用思考），与原有行为零回归。
+     * 若 Context 不可用或读取异常，回落默认启用。
+     */
+    private boolean getThinkingEnabled()
+    {
+      if (appContext != null)
+      {
+        try
+        {
+          ConfigItemManager configManager = ConfigItemManager.getInstance(appContext);
+          return configManager.getBoolean(ConfigItemManager.KEY_THINKING_ENABLED);
+        }
+        catch (Exception e)
+        {
+          FileLogger.w(NETWORK_TAG, "⚠️ 读取思考开关配置失败，回落默认启用: " + e.getMessage());
+        }
+      }
+      return true;
+    }
+
     @Override
     public void sendRequest(JSONArray messages, boolean includeTools, OnResponseListener listener, Runnable onStreamComplete, long requestId, String reservedMessageId, CancelToken cancelToken, java.util.concurrent.CountDownLatch terminalLatch)
     {
@@ -601,6 +622,24 @@ public class TongYiClient
         else
         {
           FileLogger.d(NETWORK_TAG, "🧠 [COMPAT] 当前接入点不支持 Minimax 私有思考控制参数，跳过注入");
+        }
+
+        // #987094634729：思考模式大开关。禁用思考时，对已知支持的模型类型注入关闭思考参数。
+        // 安全控制：仅对 RequestParamCompatibilityManager 明确识别且已知支持的类型注入，
+        // 避免向不识别该参数的模型发送未知参数被拒绝。
+        // Minimax 类型已由上方专用逻辑处理（且尊重"已知不支持"列表），此处跳过以免重复/绕过。
+        if (!getThinkingEnabled())
+        {
+          RequestParamCompatibilityManager.ThinkingControlType controlType =
+            paramCompat.getThinkingControlType(currentAccessPoint);
+          if (controlType == RequestParamCompatibilityManager.ThinkingControlType.OLLAMA_QWEN3)
+          {
+            paramCompat.injectDisableThinkingParams(requestBody, controlType);
+          }
+          else
+          {
+            FileLogger.d(NETWORK_TAG, "🧠 [THINKING_SWITCH] 思考已禁用，当前模型类型无需额外注入关闭参数 (type=" + controlType + ")");
+          }
         }
 
         boolean hasFunctionTools = false;
