@@ -69,12 +69,12 @@ public class ConfigItemManagerValidationTest
     assertNotNull(timeoutItem.description);
     assertFalse(timeoutItem.description.isEmpty());
 
-    // #987094634729：验证思考开关配置项存在且正确（默认启用思考，零回归）
+    // #987094634729：验证思考开关配置项存在且正确（默认关闭思考）
     ConfigItemManager.ConfigItem thinkingItem =
       ConfigItemManager.getDefinition(ConfigItemManager.KEY_THINKING_ENABLED);
     assertNotNull(thinkingItem);
     assertEquals("boolean", thinkingItem.type);
-    assertTrue(thinkingItem.defaultBooleanValue);
+    assertFalse(thinkingItem.defaultBooleanValue);
     assertNotNull(thinkingItem.description);
     assertFalse(thinkingItem.description.isEmpty());
     
